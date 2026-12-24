@@ -6,7 +6,8 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 # The screens go inside the APK. public/ and mt5.html are shared with the website, so a
-# change there reaches phones only after a new APK build (run the "Build APK" workflow).
+# change there reaches phones only after a new APK build: run the "Build APK" workflow,
+# or change a file in webapp/, which starts it on merge.
 mkdir "$out/assets"
 cp ../public/index.html ../public/app.js ../public/style.css ../public/mt5.html "$out/assets/"
 curl -fsSL https://unpkg.com/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js -o "$out/assets/chart.js"

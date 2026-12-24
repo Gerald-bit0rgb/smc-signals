@@ -22,6 +22,12 @@ header { display:flex; align-items:center; gap:16px; padding:10px 14px; border-b
 .live::before { content:''; width:7px; height:7px; border-radius:50%; background:#f5b942; }
 .live.on::before { background:var(--up); animation:pulse 1.6s infinite; }
 @keyframes pulse { 50% { opacity:.3; } }
+.filters { flex-basis:100%; display:flex; flex-wrap:wrap; gap:8px; font-size:12px; }
+.filters:empty { display:none; }
+.filters div { padding:3px 10px; border:1px solid var(--line); border-radius:20px; background:#1a2132; }
+.filters div::before { content:'●'; margin-right:6px; color:var(--up); }
+.filters div.blocked { border-color:#f5b942; }
+.filters div.blocked::before { color:#f5b942; }
 .controls { display:flex; gap:10px; align-items:center; }
 .controls label { color:var(--muted); display:flex; gap:6px; align-items:center; }
 
@@ -56,9 +62,6 @@ em.binance { color:#f0b90b; } em.deriv { color:#ff6b73; }
 .meter i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--up)); transition:width .4s; }
 dl { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; margin-top:8px; font-variant-numeric:tabular-nums; }
 dt { color:var(--muted); } dd { text-align:right; font-weight:600; white-space:pre; }
-.filters { margin-top:8px; font-size:12px; }
-.filters div::before { content:'●'; margin-right:6px; color:var(--up); }
-.filters div.blocked::before { color:#f5b942; }
 .record p { margin-top:8px; font-size:12px; }
 .trends { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:8px 0; }
 .trends div { background:#181f30; border-radius:8px; padding:8px; display:flex; flex-direction:column; }
