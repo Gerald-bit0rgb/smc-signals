@@ -1,2 +1,4 @@
 node_modules
 .env
+.tools
+android/keystore.jks
