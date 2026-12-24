@@ -154,7 +154,7 @@ function connect() {
   $('status').textContent = 'Loading…'; $('note').textContent = ''; $('plan').replaceChildren(); $('factors').replaceChildren();
   $('meter').style.width = '0'; $('score').textContent = '0 / 100'; $('signalCard').dataset.kind = 'wait';
   $('aiText').textContent = state.ai ? 'Press Analyse for a written read of both time frames.'
-    : 'AI is not connected yet. Add ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
+    : 'AI is not connected yet. Add GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
   $('aiText').className = state.ai ? 'aitext muted' : 'aitext warn';
   $('aiBtn').disabled = false;
   for (const c of Object.values(charts)) {

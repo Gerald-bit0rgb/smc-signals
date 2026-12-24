@@ -75,7 +75,7 @@ async function ai(res, q) {
   const [id, ltf, htf] = [q.get('id'), q.get('ltf'), q.get('htf')];
   const market = await resolve(id, ltf, htf);
   const provider = aiProvider();
-  if (!provider) return json(res, 503, { error: 'AI is not connected yet. Add ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables.', missingKey: true });
+  if (!provider) return json(res, 503, { error: 'AI is not connected yet. Add GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables.', missingKey: true });
   const data = await snapshot(market, ltf, htf);
   const { analysis } = data;
   const key = [id, ltf, htf, analysis.candleTime, analysis.status].join('|');
