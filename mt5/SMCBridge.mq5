@@ -6,7 +6,7 @@
 #include <Trade\Trade.mqh>
 
 input string ServerUrl = "https://smc-signals-production.up.railway.app";
-input string EntryTimeframe = "15m";      // 1m, 5m, 15m, 30m, 1h, 4h
+input string EntryTimeframe = "15m";      // 15m, 30m, 1h, 4h
 input string HigherTimeframe = "1h";      // must be larger than the entry one
 input double RiskPercent = 0.5;           // of equity lost if the stop is hit
 input double MaxDailyLossPercent = 3.0;   // no new trades after losing this today

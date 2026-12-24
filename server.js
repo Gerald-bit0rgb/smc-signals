@@ -118,6 +118,7 @@ async function mt5(res, q) {
   const found = name && (await getMarkets()).find((m) => m.source === 'deriv'
     && [m.name, m.symbol, m.symbol.replace(/^(frx|cry)/, '')].some((x) => plain(x) === name));
   if (!found) throw new BadRequest('Unknown pair');
+  if (TF[ltf] < TF['15m']) throw new BadRequest('Set EntryTimeframe to 15m or higher: 1m and 5m signals lost heavily in testing');
   const { analysis: a } = await snapshot(await resolve(found.id, ltf, htf), ltf, htf);
   // The add-on must not join a trade that already reached its first target,.
   // During news or outside the session, the levels are left out: the add-on then skips the entry

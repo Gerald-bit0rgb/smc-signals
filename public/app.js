@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const TFS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
-const DEFAULT_HTF = { '1m': '15m', '5m': '1h', '15m': '4h', '30m': '4h', '1h': '4h', '4h': '1d' };
+const DEFAULT_HTF = { '15m': '4h', '30m': '4h', '1h': '4h', '4h': '1d' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -10,6 +10,8 @@ const state = {
   category: 'all', source: 'all', watch: load('watch', ['binance:BTCUSDT', 'binance:ETHUSDT', 'deriv:frxEURUSD', 'deriv:frxXAUUSD', 'deriv:OTC_NDX']),
   alerts: false, lastStatus: null, es: null, data: null,
 };
+// 1m and 5m are no longer offered: their signals lost heavily after costs.
+if (!DEFAULT_HTF[state.ltf]) { state.ltf = '15m'; state.htf = '4h'; }
 const market = () => state.markets.find((m) => m.id === state.id);
 const fmt = (v) => v.toLocaleString('en-US', { minimumFractionDigits: market().decimals, maximumFractionDigits: market().decimals });
 
@@ -136,7 +138,7 @@ function render(a) {
   const p = a.plan;
   $('plan').replaceChildren(...(p ? [
     [p.filledAt ? 'Entry 🔒' : 'Pending entry 🔒', fmt(p.entry)], ['Stop loss', fmt(p.sl)],
-    ['Take profit 1', `${fmt(p.tp1)}  (1:2)`], ['Take profit 2', `${fmt(p.tp2)}  (1:${p.rr2.toFixed(1)})`],
+    ['Take profit 1', `${fmt(p.tp1)}  (1:${p.rr1})`], ['Take profit 2', `${fmt(p.tp2)}  (1:${p.rr2.toFixed(1)})`],
   ].flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })]) : []));
   for (const k of ['htf', 'ltf']) {
     $(`${k}Trend`).textContent = trendText(a[k].trend);
