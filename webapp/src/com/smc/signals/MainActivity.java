@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
     /** Hands the page's pairs and time frames to the background check. */
     private final Runnable sync = new Runnable() {
         @Override public void run() {
-            web.evaluateJavascript("state.markets.length ? [[...new Set([state.id, ...state.watch])].slice(0, 12).join(), state.ltf, state.htf] : null",
+            web.evaluateJavascript("state.markets.length ? [[...new Set([state.id, ...state.watch])].slice(0, 51).join(), state.ltf, state.htf] : null",
                     MainActivity.this::remember);
             handler.postDelayed(this, 2000);
         }
