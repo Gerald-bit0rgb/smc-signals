@@ -84,14 +84,13 @@ async function candles(symbol, tf) {
 const with_ = (o) => ({ ...RULES, ...o });
 const VARIANTS = {
   'current rules': RULES,
-  'legs end after 1 candle': with_({ legCandles: 1 }),
-  'order block: entry frame': with_({ obFrom: 'ltf' }),
-  'order block: higher frame': with_({ obFrom: 'htf' }),
-  'order block alone enough': with_({ minScore: 70 }),
-  'score 90+': with_({ minScore: 90 }),
+  'order blocks only': with_({ arrays: ['OB'] }),
+  'order blocks and gaps': with_({ arrays: ['OB', 'FVG'] }),
+  'no discount/premium array': with_({ arrays: ['OB', 'BRK', 'FVG', 'IFVG', 'RB'] }),
+  'higher frame zones only': with_({ from: 'htf' }),
+  'needs two confluences': with_({ minScore: 85 }),
   'needs liquidity sweep': with_({ require: ['sweep'] }),
   'needs discount/premium': with_({ require: ['discount'] }),
-  'wider stop': with_({ stopBuffer: 1, minStop: 1.5 }),
   'target 1R': with_({ target: 1 }),
   'target 3R': with_({ target: 3 }),
 };
