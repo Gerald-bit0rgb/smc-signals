@@ -2,7 +2,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { TF, getMarkets, getSeries } from './lib/feeds.js';
+import { TF, getMarkets, getSeries, getScanSeries } from './lib/feeds.js';
 import { analyze } from './lib/smc.js';
 import { aiProvider, explain } from './lib/ai.js';
 
@@ -26,10 +26,10 @@ async function resolve(id, ltf, htf) {
   return market;
 }
 
-async function snapshot(market, ltf, htf) {
+async function snapshot(market, ltf, htf, get = getSeries) {
   const [l, h] = await Promise.all([
-    getSeries(market.source, market.symbol, ltf),
-    getSeries(market.source, market.symbol, htf),
+    get(market.source, market.symbol, ltf),
+    get(market.source, market.symbol, htf),
   ]);
   const analysis = analyze(h.candles, l.candles, TF[htf], TF[ltf]);
   const open = l.live && l.candles.at(-1).time + TF[ltf] * 3 > Date.now() / 1000;
@@ -115,12 +115,12 @@ async function mt5(res, q) {
 }
 
 async function scan(res, q) {
-  const ids = (q.get('ids') || '').split(',').filter(Boolean).slice(0, 12);
+  const ids = (q.get('ids') || '').split(',').filter(Boolean).slice(0, 51);
   const [ltf, htf] = [q.get('ltf'), q.get('htf')];
   const out = await Promise.all(ids.map(async (id) => {
     try {
       const market = await resolve(id, ltf, htf);
-      const { analysis: a } = await snapshot(market, ltf, htf);
+      const { analysis: a } = await snapshot(market, ltf, htf, getScanSeries);
       return { id, name: market.name, status: a.status, side: a.side, score: a.score };
     } catch (e) {
       return { id, error: e.message };

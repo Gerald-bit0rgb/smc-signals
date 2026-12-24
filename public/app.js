@@ -244,13 +244,16 @@ function select(id) {
 
 // ---------- Scanner ----------
 function renderWatchButton() { $('watch').textContent = state.watch.includes(state.id) ? '− Remove pair' : '+ Add pair'; }
-let scanRun = 0;
+let scanRun = 0, scanning = '';
 async function scan() {
-  const run = ++scanRun;
   const ids = state.watch.filter((id) => state.markets.some((m) => m.id === id));
   if (!ids.length) return $('scanner').replaceChildren(el('li', { className: 'muted', textContent: 'Add pairs to watch them here.' }));
+  const wanted = query({ ids: ids.join(',') }).toString().replace(/^id=[^&]*&/, '');
+  if (wanted === scanning) return;
+  scanning = wanted;
+  const run = ++scanRun;
   try {
-    const rows = await (await fetch(`/api/scan?${query({ ids: ids.join(',') })}`)).json();
+    const rows = await (await fetch(`/api/scan?${wanted}`)).json();
     if (run !== scanRun) return;
     $('scanner').replaceChildren(...rows.map((r) => {
       const kind = r.status === 'BUY' ? 'buy' : r.status === 'SELL' ? 'sell' : '';
@@ -261,6 +264,7 @@ async function scan() {
         el('span', { className: 'muted', textContent: r.error ? '' : r.score }));
     }));
   } catch { /* next run retries */ }
+  if (run === scanRun) scanning = '';
 }
 
 // ---------- Controls ----------
@@ -283,7 +287,7 @@ $('alerts').onclick = async () => {
   $('alerts').textContent = state.alerts ? 'Alerts on' : 'Alerts off';
 };
 $('watch').onclick = () => {
-  state.watch = state.watch.includes(state.id) ? state.watch.filter((i) => i !== state.id) : [...state.watch, state.id].slice(-12);
+  state.watch = state.watch.includes(state.id) ? state.watch.filter((i) => i !== state.id) : [...state.watch, state.id].slice(-50);
   save('watch', state.watch); renderWatchButton(); scan();
 };
 
