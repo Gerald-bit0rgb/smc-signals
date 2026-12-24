@@ -71,6 +71,11 @@ class Overlay {
         g.setLineDash([]);
         g.fillText(label, (x(from) + x(to)) / 2 - 10, py - 4);
       };
+      // The legs: a line from each turning high or low to the next.
+      g.strokeStyle = 'rgba(170,180,255,0.45)';
+      g.beginPath();
+      for (const [i, p] of (this.data.legs || []).entries()) g[i ? 'lineTo' : 'moveTo'](x(p.time), y(p.price));
+      g.stroke();
       for (const e of this.data.events) line(e.from, e.to, e.price, e.dir === 1 ? '#22c58b' : '#f45368', e.type, e.type === 'CHoCH' ? [] : [4, 3]);
       for (const s of this.data.sweeps) {
         const py = y(s.price);
