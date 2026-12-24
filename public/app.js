@@ -10,6 +10,11 @@ const state = {
   category: 'all', source: 'all', watch: load('watch', ['binance:BTCUSDT', 'binance:ETHUSDT', 'deriv:frxEURUSD', 'deriv:frxXAUUSD', 'deriv:OTC_NDX']),
   alerts: false, lastStatus: null, es: null, data: null,
 };
+// The pairs that stayed ahead after costs in both halves of the backtest. Added once, so removing one sticks.
+if (!load('bestAdded', false)) {
+  state.watch = [...new Set(['deriv:OTC_DJI', 'binance:BNBUSDT', 'binance:BTCUSDT', 'binance:SOLUSDT', 'deriv:OTC_GDAXI', ...state.watch])].slice(0, 50);
+  save('watch', state.watch); save('bestAdded', true);
+}
 // 1m and 5m are no longer offered: their signals lost heavily after costs.
 if (!DEFAULT_HTF[state.ltf]) { state.ltf = '15m'; state.htf = '4h'; }
 const market = () => state.markets.find((m) => m.id === state.id);
@@ -114,10 +119,10 @@ class Overlay {
 function makeChart(node) {
   const chart = LightweightCharts.createChart(node, {
     autoSize: true,
-    layout: { background: { color: 'transparent' }, textColor: '#8b93a7', attributionLogo: true },
-    grid: { vertLines: { color: '#1a2030' }, horzLines: { color: '#1a2030' } },
-    timeScale: { timeVisible: true, borderColor: '#232a3b', rightOffset: 8 },
-    rightPriceScale: { borderColor: '#232a3b' },
+    layout: { background: { color: 'transparent' }, textColor: '#ab9a72', attributionLogo: true },
+    grid: { vertLines: { color: '#2a200c' }, horzLines: { color: '#2a200c' } },
+    timeScale: { timeVisible: true, borderColor: '#4a3813', rightOffset: 8 },
+    rightPriceScale: { borderColor: '#4a3813' },
     crosshair: { mode: 0 },
     // The page scrolls over the charts: the wheel zooms only with Ctrl (or a trackpad pinch).
     handleScroll: { mouseWheel: false, vertTouchDrag: false },
@@ -156,7 +161,7 @@ const trendText = (t) => (t === 1 ? '▲ Bullish' : t === -1 ? '▼ Bearish' : '
 function render(a) {
   state.analysis = a;
   $('price').textContent = fmt(a.price);
-  document.title = `${fmt(a.price)} ${market().name} — SMC Signals`;
+  document.title = `${fmt(a.price)} ${market().name} — LK_FX`;
   $('status').textContent = a.status === 'WAIT' && a.side ? `WAIT · ${a.side} setup` : a.status;
   renderRecord(a);
   renderFilters(a.filters);
@@ -229,7 +234,7 @@ function notify(text) {
   try {
     const ctx = new AudioContext(), o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.value = 880; g.gain.value = 0.08; o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.25);
-    if (Notification.permission === 'granted') new Notification('SMC signal', { body: text });
+    if (Notification.permission === 'granted') new Notification('LK_FX signal', { body: text });
   } catch { /* alerts are best effort */ }
 }
 
@@ -396,6 +401,14 @@ $('watch').onclick = () => {
   state.watch = state.watch.includes(state.id) ? state.watch.filter((i) => i !== state.id) : [...state.watch, state.id].slice(-50);
   save('watch', state.watch); renderWatchButton(); scan();
 };
+
+// The artwork greets you on opening; tap to skip.
+const splash = $('splash');
+if (splash) {
+  const close = () => { splash.classList.add('gone'); setTimeout(() => splash.remove(), 500); };
+  splash.onclick = close;
+  setTimeout(close, 2500);
+}
 
 async function start() {
   try {

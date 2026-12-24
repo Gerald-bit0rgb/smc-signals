@@ -13,6 +13,8 @@ const STATIC = {
   '/': ['public/index.html', 'text/html; charset=utf-8'],
   '/app.js': ['public/app.js', 'text/javascript'],
   '/style.css': ['public/style.css', 'text/css'],
+  '/art.jpg': ['public/art.jpg', 'image/jpeg'],
+  '/logo.png': ['public/logo.png', 'image/png'],
   '/mt5': ['public/mt5.html', 'text/html; charset=utf-8'],
   '/SMCBridge.mq5': ['mt5/SMCBridge.mq5', 'application/octet-stream'],
   '/chart.js': ['node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js', 'text/javascript'],
