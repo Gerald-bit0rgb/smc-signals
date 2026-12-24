@@ -128,6 +128,7 @@ function render(a) {
   document.title = `${fmt(a.price)} ${market().name} — SMC Signals`;
   $('status').textContent = a.status === 'WAIT' && a.side ? `WAIT · ${a.side} setup` : a.status;
   renderRecord(a);
+  renderFilters(a.filters);
   $('signalCard').dataset.kind = a.status === 'BUY' ? 'buy' : a.status === 'SELL' ? 'sell' : 'wait';
   $('note').textContent = a.note;
   $('meter').style.width = `${a.score}%`;
@@ -148,6 +149,22 @@ function render(a) {
 }
 
 const ENDED = { sl: 'hit the stop loss', tp1: 'hit take profit 1', tp2: 'hit take profit 2', missed: 'ran off without filling', cancelled: 'was cancelled, the higher time frame turned', expired: 'expired unfilled' };
+const until = (t) => {
+  const m = Math.max(1, Math.round((t - Date.now() / 1000) / 60));
+  return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
+};
+function renderFilters({ session, news }) {
+  const rows = [
+    !session.filtered ? [true, 'Session: not filtered for this pair or time frame']
+      : [session.ok, session.ok ? `Session: ${session.open.join(' + ')} open` : `Session: closed, waiting for ${session.names.join(' / ')}`],
+    !news.filtered ? [true, 'News: does not affect this pair']
+      : !news.available ? [false, 'News: calendar unavailable, not filtering']
+        : news.blocking ? [false, `News: ${news.blocking.currency} ${news.blocking.title}, new setups paused`]
+          : [true, news.next ? `News: ${news.next.currency} ${news.next.title} in ${until(news.next.time)}` : 'News: no more high-impact events this week'],
+  ];
+  $('filters').replaceChildren(...rows.map(([ok, text]) => el('div', { className: ok ? 'ok' : 'blocked', textContent: text })));
+}
+
 function renderRecord(a) {
   const lines = [];
   if (a.last) lines.push(`Last setup: ${a.last.side} at ${fmt(a.last.entry)} ${ENDED[a.last.result]}.`);
@@ -199,7 +216,7 @@ function connect() {
   $('htfTag').textContent = `${state.htf} · higher time frame`;
   $('htfLabel').textContent = `Higher (${state.htf})`;
   $('ltfLabel').textContent = `Entry (${state.ltf})`;
-  $('status').textContent = 'Loading…'; $('note').textContent = ''; $('record').replaceChildren(); $('plan').replaceChildren(); $('factors').replaceChildren();
+  $('status').textContent = 'Loading…'; $('note').textContent = ''; $('record').replaceChildren(); $('filters').replaceChildren(); $('plan').replaceChildren(); $('factors').replaceChildren();
   $('meter').style.width = '0'; $('score').textContent = '0 / 100'; $('signalCard').dataset.kind = 'wait';
   $('aiText').textContent = state.ai ? 'Press Analyse for a written read of both time frames.'
     : 'AI is not connected yet. Add GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
