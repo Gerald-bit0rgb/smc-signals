@@ -12,6 +12,8 @@ const STATIC = {
   '/': ['public/index.html', 'text/html; charset=utf-8'],
   '/app.js': ['public/app.js', 'text/javascript'],
   '/style.css': ['public/style.css', 'text/css'],
+  '/mt5': ['public/mt5.html', 'text/html; charset=utf-8'],
+  '/SMCBridge.mq5': ['mt5/SMCBridge.mq5', 'application/octet-stream'],
   '/chart.js': ['node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js', 'text/javascript'],
 };
 
@@ -96,6 +98,22 @@ async function ai(res, q) {
   json(res, 200, await aiCache.get(key));
 }
 
+// Signal feed for the MetaTrader 5 add-on: one key=value per line, read-only.
+// The add-on calls this itself, so it works with no browser open.
+const plain = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+async function mt5(res, q) {
+  const name = plain(q.get('symbol') || '');
+  const [ltf, htf] = [q.get('ltf'), q.get('htf')];
+  // MT5 says EURUSD or "Volatility 75 Index"; Deriv's feed says frxEURUSD or R_75 with that name.
+  const found = name && (await getMarkets()).find((m) => m.source === 'deriv'
+    && [m.name, m.symbol, m.symbol.replace(/^(frx|cry)/, '')].some((x) => plain(x) === name));
+  if (!found) throw new BadRequest('Unknown pair');
+  const { analysis: a } = await snapshot(await resolve(found.id, ltf, htf), ltf, htf);
+  const lines = { status: a.status, ...(a.plan && { entry: a.plan.entry, sl: a.plan.sl, tp1: a.plan.tp1, tp2: a.plan.tp2 }) };
+  res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+  res.end(Object.entries(lines).map(([k, v]) => `${k}=${v}\n`).join(''));
+}
+
 async function scan(res, q) {
   const ids = (q.get('ids') || '').split(',').filter(Boolean).slice(0, 12);
   const [ltf, htf] = [q.get('ltf'), q.get('htf')];
@@ -122,6 +140,7 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/health') return json(res, 200, { ok: true });
     if (url.pathname === '/api/markets') return json(res, 200, { markets: await getMarkets(), ai: aiProvider() });
     if (url.pathname === '/api/stream') return await stream(req, res, url.searchParams);
+    if (url.pathname === '/api/mt5') return await mt5(res, url.searchParams);
     if (url.pathname === '/api/scan') return await scan(res, url.searchParams);
     if (url.pathname === '/api/ai' && req.method === 'POST') return await ai(res, url.searchParams);
     json(res, 404, { error: 'Not found' });

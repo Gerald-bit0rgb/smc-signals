@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Auto-trade on MT5 — SMC Signals</title>
+  <style>
+    body { font: 16px/1.6 system-ui, sans-serif; background: #0d111c; color: #e6e9f2; max-width: 620px; margin: 0 auto; padding: 24px; }
+    a { color: #9d91ff; } li { margin: 10px 0; } code { background: #1b2132; padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+    .get { display: inline-block; background: #6d5dfc; color: white; padding: 10px 16px; border-radius: 8px; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <h1>Auto-trade on MT5</h1>
+  <p>A free add-on for MetaTrader 5 that places the signals' trades with a stop loss and target. You need MT5 on a computer (Windows or Mac) that stays on; the phone app cannot run add-ons.</p>
+  <p><a class="get" href="/SMCBridge.mq5" download>Download SMCBridge.mq5</a></p>
+  <ol>
+    <li>In MT5, log in to your Deriv <b>demo</b> account.</li>
+    <li>Choose <b>File › Open Data Folder</b>, then copy the download into <code>MQL5/Experts</code>.</li>
+    <li>Press <b>F4</b> to open MetaEditor, open the file and press <b>F7</b> (Compile).</li>
+    <li>In MT5, open <b>Tools › Options › Expert Advisors</b>, tick <b>Allow WebRequest for listed URL</b> and add <code>https://smc-signals-production.up.railway.app</code></li>
+    <li>Turn on <b>Algo Trading</b>, then drag <b>SMCBridge</b> from the Navigator onto a chart, such as EURUSD or Volatility 75 Index. Use one chart per pair.</li>
+  </ol>
+  <p>The chart's top-left corner shows what the add-on is doing. By default it risks 0.5% per trade, stops for the day after a 3% loss, and refuses real accounts.</p>
+  <p>Signals can and will lose. Watch it on demo for a few weeks before using real money.</p>
+</body>
+</html>
