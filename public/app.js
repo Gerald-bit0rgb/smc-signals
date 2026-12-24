@@ -63,7 +63,11 @@ function makeChart(node) {
     timeScale: { timeVisible: true, borderColor: '#232a3b', rightOffset: 8 },
     rightPriceScale: { borderColor: '#232a3b' },
     crosshair: { mode: 0 },
+    // The page scrolls over the charts: the wheel zooms only with Ctrl (or a trackpad pinch).
+    handleScroll: { mouseWheel: false, vertTouchDrag: false },
+    handleScale: { mouseWheel: false },
   });
+  node.addEventListener('wheel', (e) => chart.applyOptions({ handleScale: { mouseWheel: e.ctrlKey } }), { capture: true, passive: true });
   const series = chart.addSeries(LightweightCharts.CandlestickSeries, {
     upColor: '#22c58b', downColor: '#f45368', borderVisible: false, wickUpColor: '#22c58b', wickDownColor: '#f45368',
   });
