@@ -96,8 +96,11 @@ async function ai(res, q) {
     if (aiCount >= Number(process.env.AI_HOURLY_LIMIT || 60)) return json(res, 429, { error: 'Hourly AI limit reached. Try again later.' });
     aiCount++;
     const rows = (c) => c.slice(-40).map((x) => [x.time, x.open, x.high, x.low, x.close]);
+    // Levels at the market's precision, so the written read quotes what the chart shows.
+    const n = (v) => Number(v.toFixed(market.decimals)), p = analysis.plan;
+    const engine = p ? { ...analysis, plan: { ...p, entry: n(p.entry), sl: n(p.sl), tp1: n(p.tp1), tp2: n(p.tp2), rr2: Number(p.rr2.toFixed(1)) } } : analysis;
     const job = explain({
-      pair: market.name, entryTimeframe: ltf, higherTimeframe: htf, engine: analysis,
+      pair: market.name, entryTimeframe: ltf, higherTimeframe: htf, engine,
       candleColumns: ['unixTime', 'open', 'high', 'low', 'close'],
       higherCandles: rows(data.htf), entryCandles: rows(data.ltf),
     }).then((text) => ({ text, provider, at: Date.now() }));
