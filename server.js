@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { TF, getMarkets, getSeries, getScanSeries } from './lib/feeds.js';
 import { analyze } from './lib/smc.js';
+import { loadNews, marketFilter } from './lib/filters.js';
 import { aiProvider, explain } from './lib/ai.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -31,9 +32,10 @@ async function snapshot(market, ltf, htf, get = getSeries) {
   const [l, h] = await Promise.all([
     get(market.source, market.symbol, ltf),
     get(market.source, market.symbol, htf),
+    loadNews(),
   ]);
   const key = `${market.id}|${ltf}|${htf}`;
-  const analysis = analyze(h.candles, l.candles, TF[htf], TF[ltf], locks.get(key));
+  const analysis = analyze(h.candles, l.candles, TF[htf], TF[ltf], locks.get(key), marketFilter(market, TF[ltf]));
   // Remember the setup on show, so its levels cannot shift as older candles drop out of history.
   if (analysis.plan) {
     locks.set(key, analysis.plan);
@@ -117,8 +119,12 @@ async function mt5(res, q) {
     && [m.name, m.symbol, m.symbol.replace(/^(frx|cry)/, '')].some((x) => plain(x) === name));
   if (!found) throw new BadRequest('Unknown pair');
   const { analysis: a } = await snapshot(await resolve(found.id, ltf, htf), ltf, htf);
-  // A trade that already reached its first target is too late for the add-on to join.
-  const lines = { status: a.plan?.tp1At ? 'WAIT' : a.status, ...(a.plan && { entry: a.plan.entry, sl: a.plan.sl, tp1: a.plan.tp1, tp2: a.plan.tp2 }) };
+  // The add-on must not join a trade that already reached its first target,.
+  // During news or outside the session, the levels are left out: the add-on then skips the entry
+  // but still remembers what it already traded, so the same setup is not traded twice.
+  const paused = a.filters.news.blocking || !a.filters.session.ok;
+  const lines = { status: a.plan?.tp1At ? 'WAIT' : a.status,
+    ...(a.plan && !paused && { entry: a.plan.entry, sl: a.plan.sl, tp1: a.plan.tp1, tp2: a.plan.tp2 }) };
   res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
   res.end(Object.entries(lines).map(([k, v]) => `${k}=${v}\n`).join(''));
 }
