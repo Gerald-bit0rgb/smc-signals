@@ -37,7 +37,8 @@ class Overlay {
     g.lineWidth = 1.5;
     g.strokeRect(from, top, width - from, Math.max(1, bottom - top));
     g.fillStyle = '#aab4ff';
-    const label = `Entry zone · ${p.zone.kind === 'OB' ? 'order block' : 'fair value gap'}`;
+    const names = { OB: 'order block', BRK: 'breaker block', FVG: 'fair value gap', IFVG: 'inverse fair value gap', RB: 'rejection block', PD: p.dir === 1 ? 'discount zone' : 'premium zone' };
+    const label = `Pullback zone · ${p.zone.kind === 'PD' ? '' : p.zone.frame === 'higher' ? 'higher TF ' : ''}${names[p.zone.kind]}`;
     g.fillText(label, width - g.measureText(label).width - 6, p.dir === 1 ? sl + 12 : sl - 5);
     g.lineWidth = 1;
   }
@@ -52,7 +53,7 @@ class Overlay {
       // Only the two zones of each side nearest to price, so the candles stay readable.
       const last = this.series.data().at(-1)?.close ?? 0;
       const near = [1, -1].flatMap((d) => this.data.zones.filter((z) => z.dir === d)
-        .sort((a, b) => Math.abs((a.top + a.bottom) / 2 - last) - Math.abs((b.top + b.bottom) / 2 - last)).slice(0, 2));
+        .sort((a, b) => Math.abs((a.top + a.bottom) / 2 - last) - Math.abs((b.top + b.bottom) / 2 - last)).slice(0, 3));
       for (const z of near) {
         const top = y(z.top), bottom = y(z.bottom), left = Math.max(0, x(z.time));
         if (top == null || bottom == null) continue;
@@ -60,7 +61,7 @@ class Overlay {
         g.fillStyle = `rgba(${rgb},${z.kind === 'OB' ? 0.16 : 0.08})`;
         g.fillRect(left, top, mediaSize.width - left, Math.max(1, bottom - top));
         g.fillStyle = `rgba(${rgb},0.9)`;
-        g.fillText(z.kind, mediaSize.width - (z.kind === 'OB' ? 20 : 48), top + 10);
+        g.fillText(z.kind, mediaSize.width - g.measureText(z.kind).width - 6, top + 10);
       }
       const line = (from, to, price, color, label, dash) => {
         const py = y(price);
