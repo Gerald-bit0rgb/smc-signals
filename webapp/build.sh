@@ -5,9 +5,13 @@
 set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
+# The screens go inside the APK. public/ and mt5.html are shared with the website.
+mkdir "$out/assets"
+cp ../public/index.html ../public/app.js ../public/style.css ../public/mt5.html "$out/assets/"
+curl -fsSL https://unpkg.com/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js -o "$out/assets/chart.js"
 "$BUILD_TOOLS/aapt2" compile --dir res -o "$out/res.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest AndroidManifest.xml \
-  --version-code "${VERSION_CODE:-1}" --version-name "1.${VERSION_CODE:-1}" -o "$out/base.apk" "$out/res.zip"
+  --version-code "${VERSION_CODE:-1}" --version-name "1.${VERSION_CODE:-1}" -A "$out/assets" -o "$out/base.apk" "$out/res.zip"
 javac -Xlint:-options -source 8 -target 8 -classpath "$ANDROID_JAR:$BUILD_TOOLS/core-lambda-stubs.jar" \
   -d "$out/classes" src/com/smc/signals/*.java
 "$BUILD_TOOLS/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$out" $(find "$out/classes" -name '*.class')
