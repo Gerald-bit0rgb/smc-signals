@@ -1,0 +1,308 @@
+const $ = (id) => document.getElementById(id);
+const TFS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
+const DEFAULT_HTF = { '1m': '15m', '5m': '1h', '15m': '4h', '30m': '4h', '1h': '4h', '4h': '1d' };
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+const state = {
+  markets: [], id: load('id', 'binance:BTCUSDT'), ltf: load('ltf', '15m'), htf: load('htf', '4h'),
+  category: 'all', source: 'all', watch: load('watch', ['binance:BTCUSDT', 'binance:ETHUSDT', 'deriv:frxEURUSD', 'deriv:frxXAUUSD', 'deriv:OTC_NDX']),
+  alerts: false, lastStatus: null, es: null, data: null,
+};
+const market = () => state.markets.find((m) => m.id === state.id);
+const fmt = (v) => v.toLocaleString('en-US', { minimumFractionDigits: market().decimals, maximumFractionDigits: market().decimals });
+
+// ---------- Charts with zone and structure overlay ----------
+class Overlay {
+  constructor() { this.data = null; }
+  attached({ chart, series, requestUpdate }) { this.chart = chart; this.series = series; this.request = requestUpdate; }
+  set(data) { this.data = data; this.request?.(); }
+  updateAllViews() {}
+  paneViews() { return [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => this.draw(t) }) }]; }
+  draw(target) {
+    if (!this.data) return;
+    target.useMediaCoordinateSpace(({ context: g, mediaSize }) => {
+      const x = (t) => this.chart.timeScale().timeToCoordinate(t) ?? 0;
+      const y = (p) => this.series.priceToCoordinate(p);
+      g.font = '10px system-ui';
+      for (const z of this.data.zones) {
+        const top = y(z.top), bottom = y(z.bottom), left = Math.max(0, x(z.time));
+        if (top == null || bottom == null) continue;
+        const rgb = z.dir === 1 ? '34,197,139' : '244,83,104';
+        g.fillStyle = `rgba(${rgb},${z.kind === 'OB' ? 0.16 : 0.08})`;
+        g.fillRect(left, top, mediaSize.width - left, Math.max(1, bottom - top));
+        g.fillStyle = `rgba(${rgb},0.9)`;
+        g.fillText(z.kind, mediaSize.width - (z.kind === 'OB' ? 20 : 48), top + 10);
+      }
+      const line = (from, to, price, color, label, dash) => {
+        const py = y(price);
+        if (py == null) return;
+        g.strokeStyle = g.fillStyle = color;
+        g.setLineDash(dash);
+        g.beginPath(); g.moveTo(x(from), py); g.lineTo(x(to), py); g.stroke();
+        g.setLineDash([]);
+        g.fillText(label, (x(from) + x(to)) / 2 - 10, py - 4);
+      };
+      for (const e of this.data.events) line(e.from, e.to, e.price, e.dir === 1 ? '#22c58b' : '#f45368', e.type, e.type === 'CHoCH' ? [] : [4, 3]);
+      for (const s of this.data.sweeps) {
+        const py = y(s.price);
+        if (py == null) continue;
+        g.fillStyle = '#f5b942';
+        g.fillText('$ sweep', x(s.time) - 14, py + (s.dir === 1 ? 14 : -8));
+      }
+    });
+  }
+}
+
+function makeChart(node) {
+  const chart = LightweightCharts.createChart(node, {
+    autoSize: true,
+    layout: { background: { color: 'transparent' }, textColor: '#8b93a7', attributionLogo: true },
+    grid: { vertLines: { color: '#1a2030' }, horzLines: { color: '#1a2030' } },
+    timeScale: { timeVisible: true, borderColor: '#232a3b', rightOffset: 8 },
+    rightPriceScale: { borderColor: '#232a3b' },
+    crosshair: { mode: 0 },
+  });
+  const series = chart.addSeries(LightweightCharts.CandlestickSeries, {
+    upColor: '#22c58b', downColor: '#f45368', borderVisible: false, wickUpColor: '#22c58b', wickDownColor: '#f45368',
+  });
+  const overlay = new Overlay();
+  series.attachPrimitive(overlay);
+  return { chart, series, overlay, lines: [] };
+}
+const charts = { ltf: makeChart($('ltfChart')), htf: makeChart($('htfChart')) };
+
+function drawPlan(a) {
+  const c = charts.ltf;
+  c.lines.forEach((l) => c.series.removePriceLine(l));
+  c.lines = [];
+  if (!a.plan) return;
+  for (const [key, title, color] of [['entry', 'Entry', '#7c8cff'], ['sl', 'SL', '#f45368'], ['tp1', 'TP1', '#22c58b'], ['tp2', 'TP2', '#22c58b']]) {
+    c.lines.push(c.series.createPriceLine({ price: a.plan[key], title, color, lineStyle: 2, lineWidth: 1, axisLabelVisible: true }));
+  }
+}
+
+// ---------- Signal panel ----------
+const trendText = (t) => (t === 1 ? '▲ Bullish' : t === -1 ? '▼ Bearish' : '— Unclear');
+function render(a) {
+  $('price').textContent = fmt(a.price);
+  document.title = `${fmt(a.price)} ${market().name} — SMC Signals`;
+  $('status').textContent = a.status === 'WAIT' && a.side ? `WAIT · ${a.side} setup` : a.status;
+  $('signalCard').dataset.kind = a.status === 'BUY' ? 'buy' : a.status === 'SELL' ? 'sell' : 'wait';
+  $('note').textContent = a.note;
+  $('meter').style.width = `${a.score}%`;
+  $('score').textContent = `${a.score} / 100`;
+  const p = a.plan;
+  $('plan').replaceChildren(...(p ? [
+    [a.status === 'WAIT' ? 'Pending entry' : 'Entry', fmt(p.entry)], ['Stop loss', fmt(p.sl)],
+    ['Take profit 1', `${fmt(p.tp1)}  (1:2)`], ['Take profit 2', `${fmt(p.tp2)}  (1:${p.rr2.toFixed(1)})`],
+  ].flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })]) : []));
+  for (const k of ['htf', 'ltf']) {
+    $(`${k}Trend`).textContent = trendText(a[k].trend);
+    $(`${k}Trend`).className = a[k].trend === 1 ? 'up' : a[k].trend === -1 ? 'down' : '';
+    charts[k].overlay.set(a[k]);
+  }
+  $('factors').replaceChildren(...a.factors.map((f) => el('li', { className: f.ok ? 'ok' : '', textContent: f.label })));
+  drawPlan(a);
+  track(a);
+}
+
+function track(a) {
+  const signal = a.status === 'BUY' || a.status === 'SELL';
+  const key = signal ? a.status : null;
+  if (key && key !== state.lastStatus) {
+    const logged = load('logged', {});
+    const id = `${state.id}|${state.ltf}|${a.status}`;
+    // One entry per candle, so a price hovering at the zone does not repeat it.
+    if (logged[id] !== a.candleTime) {
+      logged[id] = a.candleTime; save('logged', logged);
+      const text = `${a.status} ${market().name} ${state.ltf} @ ${fmt(a.plan.entry)} · SL ${fmt(a.plan.sl)} · TP ${fmt(a.plan.tp1)}`;
+      const log = $('log');
+      log.querySelector('.muted')?.remove();
+      log.prepend(el('li', { className: a.status === 'BUY' ? 'up' : 'down', textContent: `${new Date().toLocaleTimeString()}  ${text}` }));
+      notify(text);
+      if ($('aiAuto').checked) analyse();
+    }
+  }
+  state.lastStatus = key;
+}
+
+function notify(text) {
+  if (!state.alerts) return;
+  try {
+    const ctx = new AudioContext(), o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 880; g.gain.value = 0.08; o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.25);
+    if (Notification.permission === 'granted') new Notification('SMC signal', { body: text });
+  } catch { /* alerts are best effort */ }
+}
+
+// ---------- Live stream ----------
+function setLive(text, cls) { $('live').textContent = text; $('live').className = `live ${cls}`; }
+
+function connect() {
+  state.es?.close();
+  const m = market();
+  state.lastStatus = null;
+  $('pairName').textContent = m.name;
+  $('pairSource').textContent = m.source === 'binance' ? 'Binance' : 'Deriv';
+  $('price').textContent = '';
+  $('ltfTag').textContent = `${state.ltf} · entry`;
+  $('htfTag').textContent = `${state.htf} · higher time frame`;
+  $('htfLabel').textContent = `Higher (${state.htf})`;
+  $('ltfLabel').textContent = `Entry (${state.ltf})`;
+  $('status').textContent = 'Loading…'; $('note').textContent = ''; $('plan').replaceChildren(); $('factors').replaceChildren();
+  $('meter').style.width = '0'; $('score').textContent = '0 / 100'; $('signalCard').dataset.kind = 'wait';
+  $('aiText').textContent = state.ai ? 'Press Analyse for a written read of both time frames.'
+    : 'AI is not connected yet. Add ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
+  $('aiText').className = state.ai ? 'aitext muted' : 'aitext warn';
+  $('aiBtn').disabled = false;
+  for (const c of Object.values(charts)) {
+    c.series.setData([]); c.overlay.set(null);
+    c.series.applyOptions({ priceFormat: { type: 'price', precision: m.decimals, minMove: 10 ** -m.decimals } });
+  }
+  setLive('connecting', 'off');
+  renderWatchButton();
+
+  const es = new EventSource(`/api/stream?${query()}`);
+  state.es = es;
+  const on = (name, fn) => es.addEventListener(name, (e) => { if (state.es === es) fn(JSON.parse(e.data)); });
+  on('snapshot', (d) => {
+    for (const k of ['ltf', 'htf']) {
+      charts[k].series.setData(d[k]);
+      charts[k].chart.timeScale().setVisibleLogicalRange({ from: d[k].length - (innerWidth < 700 ? 60 : 130), to: d[k].length + 8 });
+      charts[k].chart.priceScale('right').applyOptions({ autoScale: true });
+    }
+    render(d.analysis);
+    setLive(d.open ? 'live' : 'closed', d.open ? 'on' : 'off');
+  });
+  on('tick', (d) => {
+    for (const k of ['ltf', 'htf']) {
+      const last = charts[k].series.data().at(-1)?.time ?? 0;
+      d[k].filter((c) => c.time >= last).forEach((c) => charts[k].series.update(c));
+    }
+    render(d.analysis);
+    setLive(d.open ? 'live' : 'closed', d.open ? 'on' : 'off');
+  });
+  on('problem', () => setLive('feed delayed', 'off'));
+  es.onerror = () => {
+    if (state.es !== es) return;
+    setLive('reconnecting', 'off');
+    if (es.readyState === EventSource.CLOSED) {
+      $('status').textContent = 'No data';
+      $('note').textContent = 'This pair could not be loaded on these time frames. Retrying…';
+      setTimeout(() => { if (state.es === es) connect(); }, 5000);
+    }
+  };
+}
+const query = (extra = {}) => new URLSearchParams({ id: state.id, ltf: state.ltf, htf: state.htf, ...extra });
+
+// ---------- AI ----------
+async function analyse() {
+  const es = state.es, box = $('aiText');
+  $('aiBtn').disabled = true;
+  box.className = 'aitext thinking'; box.textContent = 'Reading structure on both time frames…';
+  try {
+    const res = await fetch(`/api/ai?${query()}`, { method: 'POST' });
+    const d = await res.json();
+    if (state.es !== es) return;
+    if (!res.ok) throw new Error(d.error);
+    box.className = 'aitext';
+    box.replaceChildren(...d.text.replace(/[*#]/g, '').split('\n').filter((l) => l.trim()).map((l) =>
+      el(/^[A-Z][A-Z ]{3,}:?$/.test(l.trim()) ? 'h4' : 'p', { textContent: l.trim() })),
+      el('small', { className: 'muted', textContent: `${d.provider} · ${new Date(d.at).toLocaleTimeString()}` }));
+  } catch (e) {
+    if (state.es !== es) return;
+    box.className = 'aitext warn'; box.textContent = e.message;
+  }
+  $('aiBtn').disabled = false;
+}
+
+// ---------- Market list ----------
+function renderTabs(node, items, key) {
+  node.replaceChildren(...items.map(([value, label]) => el('button', {
+    textContent: label, className: state[key] === value ? 'active' : '',
+    onclick: () => { state[key] = value; renderTabs(node, items, key); renderList(); },
+  })));
+}
+function renderList() {
+  const q = $('search').value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const found = state.markets.filter((m) =>
+    (state.category === 'all' || m.category === state.category) &&
+    (state.source === 'all' || m.source === state.source) &&
+    (!q || `${m.name}${m.symbol}`.toLowerCase().replace(/[^a-z0-9]/g, '').includes(q)));
+  $('list').replaceChildren(...found.slice(0, 150).map((m) => el('li', {
+    className: m.id === state.id ? 'active' : '',
+    onclick: () => select(m.id),
+  }, el('span', { textContent: m.name }), el('em', { textContent: m.source === 'binance' ? 'Binance' : 'Deriv', className: m.source }))));
+  $('listInfo').textContent = found.length > 150 ? `Showing 150 of ${found.length}. Search to narrow.` : `${found.length} pairs`;
+}
+function select(id) {
+  state.id = id; save('id', id);
+  renderList(); connect();
+}
+
+// ---------- Scanner ----------
+function renderWatchButton() { $('watch').textContent = state.watch.includes(state.id) ? '− Remove pair' : '+ Add pair'; }
+let scanRun = 0;
+async function scan() {
+  const run = ++scanRun;
+  const ids = state.watch.filter((id) => state.markets.some((m) => m.id === id));
+  if (!ids.length) return $('scanner').replaceChildren(el('li', { className: 'muted', textContent: 'Add pairs to watch them here.' }));
+  try {
+    const rows = await (await fetch(`/api/scan?${query({ ids: ids.join(',') })}`)).json();
+    if (run !== scanRun) return;
+    $('scanner').replaceChildren(...rows.map((r) => {
+      const kind = r.status === 'BUY' ? 'buy' : r.status === 'SELL' ? 'sell' : '';
+      const label = r.error ? 'no data' : r.status === 'WAIT' && r.side ? `wait ${r.side.toLowerCase()}` : r.status.toLowerCase();
+      return el('li', { onclick: () => select(r.id) },
+        el('span', { textContent: state.markets.find((m) => m.id === r.id).name }),
+        el('b', { className: `badge ${kind}`, textContent: label }),
+        el('span', { className: 'muted', textContent: r.error ? '' : r.score }));
+    }));
+  } catch { /* next run retries */ }
+}
+
+// ---------- Controls ----------
+function fillHtf() {
+  const options = Object.keys(TFS).filter((t) => TFS[t] > TFS[state.ltf]);
+  if (!options.includes(state.htf)) state.htf = DEFAULT_HTF[state.ltf];
+  $('htf').replaceChildren(...options.map((t) => el('option', { textContent: t, selected: t === state.htf })));
+}
+function changeTf() { save('ltf', state.ltf); save('htf', state.htf); connect(); scan(); }
+$('ltf').value = state.ltf;
+$('ltf').onchange = (e) => { state.ltf = e.target.value; state.htf = DEFAULT_HTF[state.ltf]; fillHtf(); changeTf(); };
+$('htf').onchange = (e) => { state.htf = e.target.value; changeTf(); };
+$('search').oninput = renderList;
+$('aiBtn').onclick = analyse;
+$('aiAuto').checked = load('aiAuto', false);
+$('aiAuto').onchange = (e) => save('aiAuto', e.target.checked);
+$('alerts').onclick = async () => {
+  state.alerts = !state.alerts;
+  if (state.alerts && 'Notification' in window) await Notification.requestPermission().catch(() => {});
+  $('alerts').textContent = state.alerts ? 'Alerts on' : 'Alerts off';
+};
+$('watch').onclick = () => {
+  state.watch = state.watch.includes(state.id) ? state.watch.filter((i) => i !== state.id) : [...state.watch, state.id].slice(-12);
+  save('watch', state.watch); renderWatchButton(); scan();
+};
+
+async function start() {
+  try {
+    const res = await fetch('/api/markets');
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error);
+    state.markets = d.markets;
+    state.ai = d.ai;
+  } catch {
+    $('pairName').textContent = 'Markets unavailable, retrying…';
+    return setTimeout(start, 4000);
+  }
+  if (!market()) state.id = state.markets[0].id;
+  fillHtf();
+  renderTabs($('tabs'), [['all', 'All'], ['forex', 'Forex'], ['indices', 'Indices'], ['crypto', 'Crypto'], ['metals', 'Metals'], ['synthetics', 'Synthetics']], 'category');
+  renderTabs($('sources'), [['all', 'Both sources'], ['binance', 'Binance'], ['deriv', 'Deriv']], 'source');
+  renderList(); connect(); scan();
+  setInterval(scan, 30000);
+}
+start();

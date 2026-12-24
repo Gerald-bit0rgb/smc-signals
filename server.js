@@ -1,0 +1,133 @@
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { TF, getMarkets, getSeries } from './lib/feeds.js';
+import { analyze } from './lib/smc.js';
+import { aiProvider, explain } from './lib/ai.js';
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const PORT = process.env.PORT || 8080;
+const STATIC = {
+  '/': ['public/index.html', 'text/html; charset=utf-8'],
+  '/app.js': ['public/app.js', 'text/javascript'],
+  '/style.css': ['public/style.css', 'text/css'],
+  '/chart.js': ['node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js', 'text/javascript'],
+};
+
+class BadRequest extends Error {}
+
+async function resolve(id, ltf, htf) {
+  if (!TF[ltf] || !TF[htf] || TF[htf] <= TF[ltf]) throw new BadRequest('The higher time frame must be larger than the entry time frame');
+  const market = (await getMarkets()).find((m) => m.id === id);
+  if (!market) throw new BadRequest('Unknown pair');
+  return market;
+}
+
+async function snapshot(market, ltf, htf) {
+  const [l, h] = await Promise.all([
+    getSeries(market.source, market.symbol, ltf),
+    getSeries(market.source, market.symbol, htf),
+  ]);
+  const analysis = analyze(h.candles, l.candles, TF[htf], TF[ltf]);
+  const open = l.live && l.candles.at(-1).time + TF[ltf] * 3 > Date.now() / 1000;
+  if (!open) {
+    analysis.status = 'MARKET CLOSED';
+    analysis.note = 'This market is closed or not ticking. Levels are from the last session.';
+  }
+  return { ltf: l.candles, htf: h.candles, analysis, open };
+}
+
+const json = (res, code, body) => {
+  res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+};
+
+let streams = 0;
+async function stream(req, res, q) {
+  const [id, ltf, htf] = [q.get('id'), q.get('ltf'), q.get('htf')];
+  const market = await resolve(id, ltf, htf);
+  if (streams >= 200) return json(res, 503, { error: 'Server is busy' });
+  let data = await snapshot(market, ltf, htf);
+  if (res.destroyed) return;
+  streams++;
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
+  const send = (event, body) => res.write(`event: ${event}\ndata: ${JSON.stringify(body)}\n\n`);
+  send('snapshot', data);
+  let timer, done = false;
+  const tick = async () => {
+    try {
+      data = await snapshot(market, ltf, htf);
+      if (!done) send('tick', { ltf: data.ltf.slice(-3), htf: data.htf.slice(-3), analysis: data.analysis, open: data.open });
+    } catch (e) {
+      if (!done) send('problem', { error: e.message });
+    }
+    if (!done) timer = setTimeout(tick, 2000);
+  };
+  timer = setTimeout(tick, 2000);
+  res.on('close', () => { done = true; clearTimeout(timer); streams--; });
+}
+
+// AI calls cost money: cache per candle and cap the hourly total.
+const aiCache = new Map();
+let aiWindow = 0, aiCount = 0;
+async function ai(res, q) {
+  const [id, ltf, htf] = [q.get('id'), q.get('ltf'), q.get('htf')];
+  const market = await resolve(id, ltf, htf);
+  const provider = aiProvider();
+  if (!provider) return json(res, 503, { error: 'AI is not connected yet. Add ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables.', missingKey: true });
+  const data = await snapshot(market, ltf, htf);
+  const { analysis } = data;
+  const key = [id, ltf, htf, analysis.candleTime, analysis.status].join('|');
+  if (!aiCache.has(key)) {
+    if (Date.now() - aiWindow > 3600000) { aiWindow = Date.now(); aiCount = 0; }
+    if (aiCount >= Number(process.env.AI_HOURLY_LIMIT || 60)) return json(res, 429, { error: 'Hourly AI limit reached. Try again later.' });
+    aiCount++;
+    const rows = (c) => c.slice(-40).map((x) => [x.time, x.open, x.high, x.low, x.close]);
+    const job = explain({
+      pair: market.name, entryTimeframe: ltf, higherTimeframe: htf, engine: analysis,
+      candleColumns: ['unixTime', 'open', 'high', 'low', 'close'],
+      higherCandles: rows(data.htf), entryCandles: rows(data.ltf),
+    }).then((text) => ({ text, provider, at: Date.now() }));
+    aiCache.set(key, job);
+    job.catch(() => aiCache.delete(key));
+    if (aiCache.size > 500) aiCache.delete(aiCache.keys().next().value);
+  }
+  json(res, 200, await aiCache.get(key));
+}
+
+async function scan(res, q) {
+  const ids = (q.get('ids') || '').split(',').filter(Boolean).slice(0, 12);
+  const [ltf, htf] = [q.get('ltf'), q.get('htf')];
+  const out = await Promise.all(ids.map(async (id) => {
+    try {
+      const market = await resolve(id, ltf, htf);
+      const { analysis: a } = await snapshot(market, ltf, htf);
+      return { id, name: market.name, status: a.status, side: a.side, score: a.score };
+    } catch (e) {
+      return { id, error: e.message };
+    }
+  }));
+  json(res, 200, out);
+}
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (STATIC[url.pathname]) {
+      const [file, type] = STATIC[url.pathname];
+      res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' });
+      return res.end(await readFile(path.join(root, file)));
+    }
+    if (url.pathname === '/health') return json(res, 200, { ok: true });
+    if (url.pathname === '/api/markets') return json(res, 200, { markets: await getMarkets(), ai: aiProvider() });
+    if (url.pathname === '/api/stream') return await stream(req, res, url.searchParams);
+    if (url.pathname === '/api/scan') return await scan(res, url.searchParams);
+    if (url.pathname === '/api/ai' && req.method === 'POST') return await ai(res, url.searchParams);
+    json(res, 404, { error: 'Not found' });
+  } catch (e) {
+    if (!(e instanceof BadRequest)) console.error(url.pathname, e.message);
+    if (!res.headersSent) json(res, e instanceof BadRequest ? 400 : 502, { error: e.message });
+    else res.end();
+  }
+}).listen(PORT, '0.0.0.0', () => console.log(`listening on ${PORT}`));

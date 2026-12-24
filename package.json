@@ -1,0 +1,21 @@
+{
+  "name": "smc-signals",
+  "version": "1.0.0",
+  "description": "",
+  "directories": {
+    "lib": "lib"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "lightweight-charts": "^5.4.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
