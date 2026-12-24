@@ -1,0 +1,18 @@
+#!/bin/sh
+# Builds SMCSignals.apk. Needs JDK 17 and the Android SDK:
+#   BUILD_TOOLS=/path/build-tools/34.0.0 ANDROID_JAR=/path/platforms/android-34/android.jar ./build.sh
+# signing.jks signs every build, so a new APK installs as an update. Do not replace it.
+set -eu
+cd "$(dirname "$0")"
+out=$(mktemp -d)
+"$BUILD_TOOLS/aapt2" compile --dir res -o "$out/res.zip"
+"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest AndroidManifest.xml \
+  --version-code "${VERSION_CODE:-1}" --version-name "1.${VERSION_CODE:-1}" -o "$out/base.apk" "$out/res.zip"
+javac -Xlint:-options -source 8 -target 8 -classpath "$ANDROID_JAR:$BUILD_TOOLS/core-lambda-stubs.jar" \
+  -d "$out/classes" src/com/smc/signals/*.java
+"$BUILD_TOOLS/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$out" $(find "$out/classes" -name '*.class')
+(cd "$out" && zip -q base.apk classes.dex)
+"$BUILD_TOOLS/zipalign" -f 4 "$out/base.apk" "$out/aligned.apk"
+"$BUILD_TOOLS/apksigner" sign --ks signing.jks --ks-pass pass:android --v4-signing-enabled false \
+  --out SMCSignals.apk "$out/aligned.apk"
+rm -rf "$out"
