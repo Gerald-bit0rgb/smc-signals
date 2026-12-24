@@ -104,7 +104,7 @@ public class SignalService extends Service {
             long time = System.currentTimeMillis();
             if (Rules.shouldNotify(p.getString("status|" + key, ""), now,
                     p.getLong("sent|" + key + "|" + now, 0), time, Rules.candleMs(ltf))) {
-                alert(key, now + " " + row.getString("name"), ltf + " signal. Tap to see entry, stop loss and target.");
+                alert(key, now + " " + row.getString("name"), row.optString("levels", ltf + " signal. Tap to see entry, stop loss and target."));
                 edit.putLong("sent|" + key + "|" + now, time);
             }
             edit.putString("status|" + key, now);

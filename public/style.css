@@ -56,6 +56,7 @@ em.binance { color:#f0b90b; } em.deriv { color:#ff6b73; }
 .meter i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--up)); transition:width .4s; }
 dl { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; margin-top:8px; font-variant-numeric:tabular-nums; }
 dt { color:var(--muted); } dd { text-align:right; font-weight:600; white-space:pre; }
+.record p { margin-top:8px; font-size:12px; }
 .trends { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:8px 0; }
 .trends div { background:#181f30; border-radius:8px; padding:8px; display:flex; flex-direction:column; }
 .factors li { padding:2px 0 2px 20px; position:relative; color:var(--muted); }
