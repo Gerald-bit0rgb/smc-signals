@@ -106,6 +106,15 @@ function makeChart(node) {
   });
   const overlay = new Overlay();
   series.attachPrimitive(overlay);
+  // Stretch the price scale so a trade's stop and targets are never off the chart.
+  series.applyOptions({
+    autoscaleInfoProvider: (original) => {
+      const info = original(), p = overlay.plan;
+      if (!info?.priceRange || !p) return info;
+      const prices = [info.priceRange.minValue, info.priceRange.maxValue, p.entry, p.sl, p.tp1, p.tp2];
+      return { ...info, priceRange: { minValue: Math.min(...prices), maxValue: Math.max(...prices) } };
+    },
+  });
   return { chart, series, overlay, lines: [], planKey: '', markers: LightweightCharts.createSeriesMarkers(series, []) };
 }
 const charts = { ltf: makeChart($('ltfChart')), htf: makeChart($('htfChart')) };
