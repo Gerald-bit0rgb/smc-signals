@@ -5,13 +5,26 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.webkit.*;
 import java.io.IOException;
+import org.json.*;
 
 /** The SMC Signals screens, packaged in the app. Prices and analysis come from the server. */
 public class MainActivity extends Activity {
     static final String SITE = "https://smc-signals-t1iz.onrender.com/";
     private WebView web;
+    private final Handler handler = new Handler();
+    /** Hands the page's pairs and time frames to the background check. */
+    private final Runnable sync = new Runnable() {
+        @Override public void run() {
+            web.evaluateJavascript("state.markets.length ? [[...new Set([state.id, ...state.watch])].slice(0, 12).join(), state.ltf, state.htf] : null",
+                    MainActivity.this::remember);
+            handler.postDelayed(this, 2000);
+        }
+    };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -35,6 +48,32 @@ public class MainActivity extends Activity {
         web.setDownloadListener((url, agent, disposition, type, length) -> openOutside(Uri.parse(url)));
         setContentView(web);
         if (state == null || web.restoreState(state) == null) web.loadUrl(SITE);
+        // Without this, Android cuts the network while the phone is locked and idle.
+        if (state == null && !getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()))
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+    }
+
+    private void remember(String json) {
+        try {
+            JSONArray a = new JSONArray(json);
+            SignalService.prefs(this).edit()
+                    .putString("ids", a.getString(0)).putString("ltf", a.getString(1)).putString("htf", a.getString(2))
+                    .apply();
+        } catch (JSONException notLoadedYet) { }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // Opening the app turns checking on, also after Stop was pressed.
+        SignalService.prefs(this).edit().putBoolean("on", true).apply();
+        startForegroundService(new Intent(this, SignalService.class));
+        sync.run();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(sync);
     }
 
     /** A screen file from inside the APK, or null to ask the server (everything under /api). */
