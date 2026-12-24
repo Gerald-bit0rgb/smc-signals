@@ -15,28 +15,50 @@ if (!DEFAULT_HTF[state.ltf]) { state.ltf = '15m'; state.htf = '4h'; }
 const market = () => state.markets.find((m) => m.id === state.id);
 const fmt = (v) => v.toLocaleString('en-US', { minimumFractionDigits: market().decimals, maximumFractionDigits: market().decimals });
 
+// ---------- Colours ----------
+// [buy / rising, sell / falling]
+const PALETTES = {
+  blue: ['Blue / Orange', '#3b9dff', '#ff9f43'],
+  teal: ['Teal / Pink', '#2dd4bf', '#f472b6'],
+  violet: ['Cyan / Violet', '#22d3ee', '#a78bfa'],
+  gold: ['Gold / Blue', '#facc15', '#5b8cff'],
+  mono: ['White / Grey', '#f1f5f9', '#64748b'],
+  classic: ['Green / Red', '#22c58b', '#f45368'],
+};
+const ENTRY = '#d5d9e6'; // neutral, so it never looks like either side
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join();
+let palette = load('palette', 'blue'), UP, DOWN;
+function usePalette(name) {
+  palette = PALETTES[name] ? name : 'blue';
+  [, UP, DOWN] = PALETTES[palette];
+  const css = document.documentElement.style;
+  for (const [k, v] of [['up', UP], ['down', DOWN]]) { css.setProperty(`--${k}`, v); css.setProperty(`--${k}-rgb`, rgbOf(v)); }
+}
+usePalette(palette);
+const candleColors = () => ({ upColor: UP, downColor: DOWN, wickUpColor: UP, wickDownColor: DOWN });
+
 // ---------- Charts with zone and structure overlay ----------
 class Overlay {
   constructor() { this.data = null; }
   attached({ chart, series, requestUpdate }) { this.chart = chart; this.series = series; this.request = requestUpdate; }
   set(data) { this.data = data; this.request?.(); }
   setPlan(plan) { this.plan = plan; this.request?.(); }
-  // The locked trade: red from entry to stop, green from entry to target, starting where it was found.
+  // The locked trade: sell colour from entry to stop, buy colour from entry to target, starting where it was found.
   drawTrade(g, width, x, y) {
     const p = this.plan;
     if (!p) return;
     const entry = y(p.entry), sl = y(p.sl), tp = y(p.tp2);
     if (entry == null || sl == null || tp == null) return;
     const left = Math.max(0, x(p.createdAt));
-    for (const [edge, rgb] of [[sl, '244,83,104'], [tp, '34,197,139']]) {
+    for (const [edge, rgb] of [[sl, rgbOf(DOWN)], [tp, rgbOf(UP)]]) {
       g.fillStyle = `rgba(${rgb},0.12)`;
       g.fillRect(left, Math.min(entry, edge), width - left, Math.abs(edge - entry));
     }
     const top = y(p.zone.top), bottom = y(p.zone.bottom), from = Math.max(0, x(p.zone.time));
-    g.strokeStyle = '#7c8cff';
+    g.strokeStyle = ENTRY;
     g.lineWidth = 1.5;
     g.strokeRect(from, top, width - from, Math.max(1, bottom - top));
-    g.fillStyle = '#aab4ff';
+    g.fillStyle = ENTRY;
     const names = { OB: 'order block', BRK: 'breaker block', FVG: 'fair value gap', IFVG: 'inverse fair value gap', RB: 'rejection block', PD: p.dir === 1 ? 'discount zone' : 'premium zone' };
     const label = `Pullback zone · ${p.zone.kind === 'PD' ? '' : p.zone.frame === 'higher' ? 'higher TF ' : ''}${names[p.zone.kind]}`;
     g.fillText(label, width - g.measureText(label).width - 6, p.dir === 1 ? sl + 12 : sl - 5);
@@ -57,7 +79,7 @@ class Overlay {
       for (const z of near) {
         const top = y(z.top), bottom = y(z.bottom), left = Math.max(0, x(z.time));
         if (top == null || bottom == null) continue;
-        const rgb = z.dir === 1 ? '34,197,139' : '244,83,104';
+        const rgb = rgbOf(z.dir === 1 ? UP : DOWN);
         g.fillStyle = `rgba(${rgb},${z.kind === 'OB' ? 0.16 : 0.08})`;
         g.fillRect(left, top, mediaSize.width - left, Math.max(1, bottom - top));
         g.fillStyle = `rgba(${rgb},0.9)`;
@@ -77,7 +99,7 @@ class Overlay {
       g.beginPath();
       for (const [i, p] of (this.data.legs || []).entries()) g[i ? 'lineTo' : 'moveTo'](x(p.time), y(p.price));
       g.stroke();
-      for (const e of this.data.events) line(e.from, e.to, e.price, e.dir === 1 ? '#22c58b' : '#f45368', e.type, e.type === 'CHoCH' ? [] : [4, 3]);
+      for (const e of this.data.events) line(e.from, e.to, e.price, e.dir === 1 ? UP : DOWN, e.type, e.type === 'CHoCH' ? [] : [4, 3]);
       for (const s of this.data.sweeps) {
         const py = y(s.price);
         if (py == null) continue;
@@ -103,7 +125,7 @@ function makeChart(node) {
   });
   node.addEventListener('wheel', (e) => chart.applyOptions({ handleScale: { mouseWheel: e.ctrlKey } }), { capture: true, passive: true });
   const series = chart.addSeries(LightweightCharts.CandlestickSeries, {
-    upColor: '#22c58b', downColor: '#f45368', borderVisible: false, wickUpColor: '#22c58b', wickDownColor: '#f45368',
+    ...candleColors(), borderVisible: false,
   });
   const overlay = new Overlay();
   series.attachPrimitive(overlay);
@@ -121,10 +143,10 @@ function drawPlan(a) {
   c.lines = [];
   c.markers.setMarkers(p?.filledAt ? [{
     time: p.filledAt, position: p.dir === 1 ? 'belowBar' : 'aboveBar', shape: p.dir === 1 ? 'arrowUp' : 'arrowDown',
-    color: '#7c8cff', text: p.dir === 1 ? 'Bought' : 'Sold',
+    color: ENTRY, text: p.dir === 1 ? 'Bought' : 'Sold',
   }] : []);
   if (!p) return;
-  for (const [field, title, color, lineStyle] of [['entry', 'Entry', '#7c8cff', 0], ['sl', 'SL', '#f45368', 0], ['tp1', 'TP1', '#22c58b', 2], ['tp2', 'TP2', '#22c58b', 0]]) {
+  for (const [field, title, color, lineStyle] of [['entry', 'Entry', ENTRY, 0], ['sl', 'SL', DOWN, 0], ['tp1', 'TP1', UP, 2], ['tp2', 'TP2', UP, 0]]) {
     c.lines.push(c.series.createPriceLine({ price: p[field], title, color, lineStyle, lineWidth: 2, axisLabelVisible: true }));
   }
 }
@@ -132,6 +154,7 @@ function drawPlan(a) {
 // ---------- Signal panel ----------
 const trendText = (t) => (t === 1 ? '▲ Bullish' : t === -1 ? '▼ Bearish' : '— Unclear');
 function render(a) {
+  state.analysis = a;
   $('price').textContent = fmt(a.price);
   document.title = `${fmt(a.price)} ${market().name} — SMC Signals`;
   $('status').textContent = a.status === 'WAIT' && a.side ? `WAIT · ${a.side} setup` : a.status;
@@ -217,6 +240,7 @@ function connect() {
   state.es?.close();
   const m = market();
   state.lastStatus = null;
+  state.analysis = null;
   $('pairName').textContent = m.name;
   $('pairSource').textContent = m.source === 'binance' ? 'Binance' : 'Deriv';
   $('price').textContent = '';
@@ -349,6 +373,13 @@ function fillHtf() {
   $('htf').replaceChildren(...options.map((t) => el('option', { textContent: t, selected: t === state.htf })));
 }
 function changeTf() { save('ltf', state.ltf); save('htf', state.htf); connect(); scan(); }
+$('palette').replaceChildren(...Object.entries(PALETTES).map(([value, [label]]) => el('option', { value, textContent: label, selected: value === palette })));
+$('palette').onchange = (e) => {
+  usePalette(e.target.value); save('palette', palette);
+  for (const c of Object.values(charts)) { c.series.applyOptions(candleColors()); c.overlay.request?.(); }
+  charts.ltf.planKey = ''; // the trade lines and arrow take their colour when drawn
+  if (state.analysis) drawPlan(state.analysis);
+};
 $('ltf').value = state.ltf;
 $('ltf').onchange = (e) => { state.ltf = e.target.value; state.htf = DEFAULT_HTF[state.ltf]; fillHtf(); changeTf(); };
 $('htf').onchange = (e) => { state.htf = e.target.value; changeTf(); };
