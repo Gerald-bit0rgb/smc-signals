@@ -7,7 +7,7 @@
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-  <application android:label="SMC Signals" android:icon="@drawable/icon"
+  <application android:label="LK_FX" android:icon="@drawable/icon"
       android:theme="@android:style/Theme.Material.NoActionBar">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">

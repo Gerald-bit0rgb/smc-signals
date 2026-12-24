@@ -12,7 +12,7 @@ import android.webkit.*;
 import java.io.IOException;
 import org.json.*;
 
-/** The SMC Signals screens, packaged in the app. Prices and analysis come from the server. */
+/** The LK_FX screens, packaged in the app. Prices and analysis come from the server. */
 public class MainActivity extends Activity {
     static final String SITE = "https://smc-signals-t1iz.onrender.com/";
     private WebView web;
@@ -85,6 +85,8 @@ public class MainActivity extends Activity {
             case "/mt5": file = "mt5.html"; type = "text/html"; break;
             case "/app.js": file = "app.js"; type = "text/javascript"; break;
             case "/chart.js": file = "chart.js"; type = "text/javascript"; break;
+            case "/art.jpg": file = "art.jpg"; type = "image/jpeg"; break;
+            case "/logo.png": file = "logo.png"; type = "image/png"; break;
             case "/style.css": file = "style.css"; type = "text/css"; break;
             default: return null;
         }

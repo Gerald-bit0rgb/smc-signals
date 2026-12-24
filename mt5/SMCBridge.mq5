@@ -24,7 +24,7 @@ datetime failedUntil = 0;
 
 void Say(string text)
 {
-   Comment("SMC Signals: ", text);
+   Comment("LK_FX: ", text);
    if(text != lastMessage) Print(text);
    lastMessage = text;
 }
