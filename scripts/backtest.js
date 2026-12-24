@@ -21,7 +21,7 @@ const PAIRS = [
   ['OTC_DJI', 'indices', 0.0001, 'Wall Street 30'], ['OTC_GDAXI', 'indices', 0.0001, 'Germany 40'],
   ['R_25', 'synthetics', 0.0001], ['R_75', 'synthetics', 0.0001], ['R_100', 'synthetics', 0.0001],
 ];
-const COMBOS = [['1m', '15m'], ['5m', '1h'], ['15m', '1h'], ['15m', '4h'], ['1h', '4h']];
+const COMBOS = [['15m', '1h'], ['15m', '4h'], ['1h', '4h']];
 const WANT = { '1m': 20000, '5m': 20000, '15m': 15000, '1h': 8000, '4h': 3000 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -80,25 +80,20 @@ async function candles(symbol, tf) {
 }
 
 // ---------- Compare ----------
-// Each variant changes one thing from the rules the app started with.
-const BASE = { ...RULES, minScore: 70, stopBuffer: 0.3, minStop: 0.8 };
-const with_ = (o) => ({ ...BASE, ...o });
+// Each variant changes one thing from the current rules.
+const with_ = (o) => ({ ...RULES, ...o });
 const VARIANTS = {
   'current rules': RULES,
-  'starting rules': BASE,
-  'score 80+': with_({ minScore: 80 }),
+  'legs end after 1 candle': with_({ legCandles: 1 }),
+  'order block: entry frame': with_({ obFrom: 'ltf' }),
+  'order block: higher frame': with_({ obFrom: 'htf' }),
+  'order block alone enough': with_({ minScore: 70 }),
   'score 90+': with_({ minScore: 90 }),
-  'needs strong break + sweep': with_({ require: ['strong', 'sweep'] }),
+  'needs liquidity sweep': with_({ require: ['sweep'] }),
   'needs discount/premium': with_({ require: ['discount'] }),
-  'needs all three': with_({ require: ['strong', 'sweep', 'discount'] }),
-  'order blocks only': with_({ zones: ['OB'] }),
-  'gaps only': with_({ zones: ['FVG'] }),
   'wider stop': with_({ stopBuffer: 1, minStop: 1.5 }),
   'target 1R': with_({ target: 1 }),
-  'target 1.5R': with_({ target: 1.5 }),
   'target 3R': with_({ target: 3 }),
-  'wider stop, target 1.5R': with_({ stopBuffer: 1, minStop: 1.5, target: 1.5 }),
-  'wider stop, score 80+': with_({ stopBuffer: 1, minStop: 1.5, minScore: 80 }),
 };
 
 const stats = {}; // combo -> variant -> part -> totals
