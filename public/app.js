@@ -18,6 +18,27 @@ class Overlay {
   constructor() { this.data = null; }
   attached({ chart, series, requestUpdate }) { this.chart = chart; this.series = series; this.request = requestUpdate; }
   set(data) { this.data = data; this.request?.(); }
+  setPlan(plan) { this.plan = plan; this.request?.(); }
+  // The locked trade: red from entry to stop, green from entry to target, starting where it was found.
+  drawTrade(g, width, x, y) {
+    const p = this.plan;
+    if (!p) return;
+    const entry = y(p.entry), sl = y(p.sl), tp = y(p.tp2);
+    if (entry == null || sl == null || tp == null) return;
+    const left = Math.max(0, x(p.createdAt));
+    for (const [edge, rgb] of [[sl, '244,83,104'], [tp, '34,197,139']]) {
+      g.fillStyle = `rgba(${rgb},0.12)`;
+      g.fillRect(left, Math.min(entry, edge), width - left, Math.abs(edge - entry));
+    }
+    const top = y(p.zone.top), bottom = y(p.zone.bottom), from = Math.max(0, x(p.zone.time));
+    g.strokeStyle = '#7c8cff';
+    g.lineWidth = 1.5;
+    g.strokeRect(from, top, width - from, Math.max(1, bottom - top));
+    g.fillStyle = '#aab4ff';
+    const label = `Entry zone · ${p.zone.kind === 'OB' ? 'order block' : 'fair value gap'}`;
+    g.fillText(label, width - g.measureText(label).width - 6, p.dir === 1 ? sl + 12 : sl - 5);
+    g.lineWidth = 1;
+  }
   updateAllViews() {}
   paneViews() { return [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => this.draw(t) }) }]; }
   draw(target) {
@@ -26,7 +47,11 @@ class Overlay {
       const x = (t) => this.chart.timeScale().timeToCoordinate(t) ?? 0;
       const y = (p) => this.series.priceToCoordinate(p);
       g.font = '10px system-ui';
-      for (const z of this.data.zones) {
+      // Only the two zones of each side nearest to price, so the candles stay readable.
+      const last = this.series.data().at(-1)?.close ?? 0;
+      const near = [1, -1].flatMap((d) => this.data.zones.filter((z) => z.dir === d)
+        .sort((a, b) => Math.abs((a.top + a.bottom) / 2 - last) - Math.abs((b.top + b.bottom) / 2 - last)).slice(0, 2));
+      for (const z of near) {
         const top = y(z.top), bottom = y(z.bottom), left = Math.max(0, x(z.time));
         if (top == null || bottom == null) continue;
         const rgb = z.dir === 1 ? '34,197,139' : '244,83,104';
@@ -51,6 +76,7 @@ class Overlay {
         g.fillStyle = '#f5b942';
         g.fillText('$ sweep', x(s.time) - 14, py + (s.dir === 1 ? 14 : -8));
       }
+      this.drawTrade(g, mediaSize.width, x, y);
     });
   }
 }
@@ -73,17 +99,25 @@ function makeChart(node) {
   });
   const overlay = new Overlay();
   series.attachPrimitive(overlay);
-  return { chart, series, overlay, lines: [] };
+  return { chart, series, overlay, lines: [], planKey: '', markers: LightweightCharts.createSeriesMarkers(series, []) };
 }
 const charts = { ltf: makeChart($('ltfChart')), htf: makeChart($('htfChart')) };
 
 function drawPlan(a) {
-  const c = charts.ltf;
+  const c = charts.ltf, p = a.plan;
+  const key = p ? `${state.id}|${state.ltf}|${state.htf}|${p.id}|${p.entry}|${p.filledAt}` : '';
+  c.overlay.setPlan(p);
+  if (key === c.planKey) return;
+  c.planKey = key;
   c.lines.forEach((l) => c.series.removePriceLine(l));
   c.lines = [];
-  if (!a.plan) return;
-  for (const [key, title, color] of [['entry', 'Entry', '#7c8cff'], ['sl', 'SL', '#f45368'], ['tp1', 'TP1', '#22c58b'], ['tp2', 'TP2', '#22c58b']]) {
-    c.lines.push(c.series.createPriceLine({ price: a.plan[key], title, color, lineStyle: 2, lineWidth: 1, axisLabelVisible: true }));
+  c.markers.setMarkers(p?.filledAt ? [{
+    time: p.filledAt, position: p.dir === 1 ? 'belowBar' : 'aboveBar', shape: p.dir === 1 ? 'arrowUp' : 'arrowDown',
+    color: '#7c8cff', text: p.dir === 1 ? 'Bought' : 'Sold',
+  }] : []);
+  if (!p) return;
+  for (const [field, title, color, lineStyle] of [['entry', 'Entry', '#7c8cff', 0], ['sl', 'SL', '#f45368', 0], ['tp1', 'TP1', '#22c58b', 2], ['tp2', 'TP2', '#22c58b', 0]]) {
+    c.lines.push(c.series.createPriceLine({ price: p[field], title, color, lineStyle, lineWidth: 2, axisLabelVisible: true }));
   }
 }
 
@@ -93,13 +127,14 @@ function render(a) {
   $('price').textContent = fmt(a.price);
   document.title = `${fmt(a.price)} ${market().name} — SMC Signals`;
   $('status').textContent = a.status === 'WAIT' && a.side ? `WAIT · ${a.side} setup` : a.status;
+  renderRecord(a);
   $('signalCard').dataset.kind = a.status === 'BUY' ? 'buy' : a.status === 'SELL' ? 'sell' : 'wait';
   $('note').textContent = a.note;
   $('meter').style.width = `${a.score}%`;
   $('score').textContent = `${a.score} / 100`;
   const p = a.plan;
   $('plan').replaceChildren(...(p ? [
-    [a.status === 'WAIT' ? 'Pending entry' : 'Entry', fmt(p.entry)], ['Stop loss', fmt(p.sl)],
+    [p.filledAt ? 'Entry 🔒' : 'Pending entry 🔒', fmt(p.entry)], ['Stop loss', fmt(p.sl)],
     ['Take profit 1', `${fmt(p.tp1)}  (1:2)`], ['Take profit 2', `${fmt(p.tp2)}  (1:${p.rr2.toFixed(1)})`],
   ].flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })]) : []));
   for (const k of ['htf', 'ltf']) {
@@ -112,15 +147,24 @@ function render(a) {
   track(a);
 }
 
+const ENDED = { sl: 'hit the stop loss', tp1: 'hit take profit 1', tp2: 'hit take profit 2', missed: 'ran off without filling', cancelled: 'was cancelled, the higher time frame turned', expired: 'expired unfilled' };
+function renderRecord(a) {
+  const lines = [];
+  if (a.last) lines.push(`Last setup: ${a.last.side} at ${fmt(a.last.entry)} ${ENDED[a.last.result]}.`);
+  const { wins, losses } = a.record;
+  if (wins + losses) lines.push(`Entered trades on these candles: ${wins} reached a target, ${losses} stopped out.`);
+  $('record').replaceChildren(...lines.map((t) => el('p', { textContent: t })));
+}
+
 function track(a) {
   const signal = a.status === 'BUY' || a.status === 'SELL';
   const key = signal ? a.status : null;
   if (key && key !== state.lastStatus) {
     const logged = load('logged', {});
     const id = `${state.id}|${state.ltf}|${a.status}`;
-    // One entry per candle, so a price hovering at the zone does not repeat it.
-    if (logged[id] !== a.candleTime) {
-      logged[id] = a.candleTime; save('logged', logged);
+    // One entry per setup.
+    if (logged[id] !== a.plan.id) {
+      logged[id] = a.plan.id; save('logged', logged);
       const text = `${a.status} ${market().name} ${state.ltf} @ ${fmt(a.plan.entry)} · SL ${fmt(a.plan.sl)} · TP ${fmt(a.plan.tp1)}`;
       const log = $('log');
       log.querySelector('.muted')?.remove();
@@ -155,14 +199,16 @@ function connect() {
   $('htfTag').textContent = `${state.htf} · higher time frame`;
   $('htfLabel').textContent = `Higher (${state.htf})`;
   $('ltfLabel').textContent = `Entry (${state.ltf})`;
-  $('status').textContent = 'Loading…'; $('note').textContent = ''; $('plan').replaceChildren(); $('factors').replaceChildren();
+  $('status').textContent = 'Loading…'; $('note').textContent = ''; $('record').replaceChildren(); $('plan').replaceChildren(); $('factors').replaceChildren();
   $('meter').style.width = '0'; $('score').textContent = '0 / 100'; $('signalCard').dataset.kind = 'wait';
   $('aiText').textContent = state.ai ? 'Press Analyse for a written read of both time frames.'
     : 'AI is not connected yet. Add GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
   $('aiText').className = state.ai ? 'aitext muted' : 'aitext warn';
   $('aiBtn').disabled = false;
   for (const c of Object.values(charts)) {
-    c.series.setData([]); c.overlay.set(null);
+    c.series.setData([]); c.overlay.set(null); c.overlay.setPlan(null);
+    c.lines.forEach((l) => c.series.removePriceLine(l));
+    c.lines = []; c.planKey = ''; c.markers.setMarkers([]);
     c.series.applyOptions({ priceFormat: { type: 'price', precision: m.decimals, minMove: 10 ** -m.decimals } });
   }
   setLive('connecting', 'off');
@@ -174,7 +220,7 @@ function connect() {
   on('snapshot', (d) => {
     for (const k of ['ltf', 'htf']) {
       charts[k].series.setData(d[k]);
-      charts[k].chart.timeScale().setVisibleLogicalRange({ from: d[k].length - (innerWidth < 700 ? 60 : 130), to: d[k].length + 8 });
+      charts[k].chart.timeScale().setVisibleLogicalRange({ from: d[k].length - (innerWidth < 700 ? 60 : 130), to: d[k].length + (k === 'ltf' ? 24 : 8) });
       charts[k].chart.priceScale('right').applyOptions({ autoScale: true });
     }
     render(d.analysis);

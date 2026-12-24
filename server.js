@@ -26,12 +26,19 @@ async function resolve(id, ltf, htf) {
   return market;
 }
 
+const locks = new Map();
 async function snapshot(market, ltf, htf, get = getSeries) {
   const [l, h] = await Promise.all([
     get(market.source, market.symbol, ltf),
     get(market.source, market.symbol, htf),
   ]);
-  const analysis = analyze(h.candles, l.candles, TF[htf], TF[ltf]);
+  const key = `${market.id}|${ltf}|${htf}`;
+  const analysis = analyze(h.candles, l.candles, TF[htf], TF[ltf], locks.get(key));
+  // Remember the setup on show, so its levels cannot shift as older candles drop out of history.
+  if (analysis.plan) {
+    locks.set(key, analysis.plan);
+    if (locks.size > 2000) locks.delete(locks.keys().next().value);
+  } else locks.delete(key);
   const open = l.live && l.candles.at(-1).time + TF[ltf] * 3 > Date.now() / 1000;
   if (!open) {
     analysis.status = 'MARKET CLOSED';
@@ -80,7 +87,8 @@ async function ai(res, q) {
   if (!provider) return json(res, 503, { error: 'AI is not connected yet. Add GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables.', missingKey: true });
   const data = await snapshot(market, ltf, htf);
   const { analysis } = data;
-  const key = [id, ltf, htf, analysis.candleTime, analysis.status].join('|');
+  // One written read per setup, so the text does not change from candle to candle.
+  const key = [id, ltf, htf, analysis.plan?.id ?? analysis.candleTime, analysis.status].join('|');
   if (!aiCache.has(key)) {
     if (Date.now() - aiWindow > 3600000) { aiWindow = Date.now(); aiCount = 0; }
     if (aiCount >= Number(process.env.AI_HOURLY_LIMIT || 60)) return json(res, 429, { error: 'Hourly AI limit reached. Try again later.' });
@@ -109,7 +117,8 @@ async function mt5(res, q) {
     && [m.name, m.symbol, m.symbol.replace(/^(frx|cry)/, '')].some((x) => plain(x) === name));
   if (!found) throw new BadRequest('Unknown pair');
   const { analysis: a } = await snapshot(await resolve(found.id, ltf, htf), ltf, htf);
-  const lines = { status: a.status, ...(a.plan && { entry: a.plan.entry, sl: a.plan.sl, tp1: a.plan.tp1, tp2: a.plan.tp2 }) };
+  // A trade that already reached its first target is too late for the add-on to join.
+  const lines = { status: a.plan?.tp1At ? 'WAIT' : a.status, ...(a.plan && { entry: a.plan.entry, sl: a.plan.sl, tp1: a.plan.tp1, tp2: a.plan.tp2 }) };
   res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
   res.end(Object.entries(lines).map(([k, v]) => `${k}=${v}\n`).join(''));
 }
@@ -121,7 +130,9 @@ async function scan(res, q) {
     try {
       const market = await resolve(id, ltf, htf);
       const { analysis: a } = await snapshot(market, ltf, htf, getScanSeries);
-      return { id, name: market.name, status: a.status, side: a.side, score: a.score };
+      const p = a.plan, n = (v) => v.toFixed(market.decimals);
+      return { id, name: market.name, status: a.status, side: a.side, score: a.score,
+        ...(p && { levels: `Entry ${n(p.entry)} · SL ${n(p.sl)} · TP ${n(p.tp1)}` }) };
     } catch (e) {
       return { id, error: e.message };
     }
