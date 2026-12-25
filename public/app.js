@@ -1,3 +1,5 @@
+import { isDrawingResponseCurrent } from './drawing-sync.js';
+
 const $ = (id) => document.getElementById(id);
 const TFS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
 const DEFAULT_HTF = { '15m': '4h', '30m': '4h', '1h': '4h', '4h': '1d' };
@@ -9,6 +11,7 @@ const state = {
   markets: [], id: load('id', 'binance:BTCUSDT'), ltf: load('ltf', '15m'), htf: load('htf', '4h'),
   category: 'all', source: 'all', watch: load('watch', ['binance:BTCUSDT', 'binance:ETHUSDT', 'deriv:frxEURUSD', 'deriv:frxXAUUSD', 'deriv:OTC_NDX']),
   alerts: false, lastStatus: null, es: null, data: null,
+  drawingAI: false, drawingSignature: '', drawingSourceSignature: '', drawingRequestId: 0,
 };
 // The pairs that stayed ahead after costs in both halves of the backtest. Added once, so removing one sticks.
 if (!load('bestAdded', false)) {
@@ -43,11 +46,52 @@ usePalette(palette);
 const candleColors = () => ({ upColor: UP, downColor: DOWN, wickUpColor: UP, wickDownColor: DOWN });
 
 // ---------- Charts with zone and structure overlay ----------
+const AI_DRAWING_TYPES = new Set([
+  'swing', 'BOS', 'CHoCH', 'MSS', 'sweep', 'OB', 'BRK', 'FVG', 'IFVG', 'RB',
+  'premium', 'discount', 'equilibrium',
+]);
+function validAIDrawing(drawing) {
+  if (!drawing || typeof drawing !== 'object' || typeof drawing.id !== 'string'
+    || !['ltf', 'htf'].includes(drawing.frame) || !AI_DRAWING_TYPES.has(drawing.type)
+    || typeof drawing.aiLabel !== 'string' || !drawing.aiLabel.trim()
+    || drawing.aiLabel.length > 40 || drawing.id.length > 160
+    || !Number.isFinite(drawing.aiConfidence) || drawing.aiConfidence < 0 || drawing.aiConfidence > 1) return false;
+  if (drawing.type === 'swing' || drawing.type === 'sweep') {
+    return Number.isFinite(drawing.time) && drawing.time > 0 && Number.isFinite(drawing.price) && drawing.price > 0;
+  }
+  if (['BOS', 'CHoCH', 'MSS'].includes(drawing.type)) {
+    return Number.isFinite(drawing.from) && drawing.from > 0 && Number.isFinite(drawing.to)
+      && drawing.to >= drawing.from && Number.isFinite(drawing.price) && drawing.price > 0
+      && (drawing.dir === 1 || drawing.dir === -1);
+  }
+  if (['premium', 'discount'].includes(drawing.type)) {
+    return Number.isFinite(drawing.from) && drawing.from > 0 && Number.isFinite(drawing.to)
+      && drawing.to >= drawing.from && Number.isFinite(drawing.top) && drawing.top > 0
+      && Number.isFinite(drawing.bottom) && drawing.bottom > 0 && drawing.top > drawing.bottom;
+  }
+  if (drawing.type === 'equilibrium') {
+    return Number.isFinite(drawing.from) && drawing.from > 0 && Number.isFinite(drawing.to)
+      && drawing.to >= drawing.from && Number.isFinite(drawing.price) && drawing.price > 0;
+  }
+  return Number.isFinite(drawing.time) && drawing.time > 0 && Number.isFinite(drawing.top) && drawing.top > 0
+    && Number.isFinite(drawing.bottom) && drawing.bottom > 0 && drawing.top > drawing.bottom
+    && (drawing.dir === 1 || drawing.dir === -1);
+}
+
 class Overlay {
-  constructor() { this.data = null; }
+  constructor() { this.data = null; this.aiDrawings = []; }
   attached({ chart, series, requestUpdate }) { this.chart = chart; this.series = series; this.request = requestUpdate; }
   set(data) { this.data = data; this.request?.(); }
   setPlan(plan) { this.plan = plan; this.request?.(); }
+  setAIDrawings(drawings) {
+    const seen = new Set();
+    this.aiDrawings = (Array.isArray(drawings) ? drawings : []).filter((drawing) => {
+      if (!validAIDrawing(drawing) || seen.has(drawing.id)) return false;
+      seen.add(drawing.id);
+      return true;
+    }).slice(0, 40);
+    this.request?.();
+  }
   // The locked trade: sell colour from entry to stop, buy colour from entry to target, starting where it was found.
   drawTrade(g, width, x, y) {
     const p = this.plan;
@@ -71,6 +115,84 @@ class Overlay {
   }
   updateAllViews() {}
   paneViews() { return [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => this.draw(t) }) }]; }
+  drawAIDrawings(g, width, x, y, near) {
+    const selected = [...this.aiDrawings].sort((a, b) => b.aiConfidence - a.aiConfidence);
+    const annotate = (text, px, py) => {
+      if (px == null || py == null) return;
+      g.fillStyle = '#f5c842';
+      g.fillText(`AI · ${text}`, Math.min(width - g.measureText(`AI · ${text}`).width - 6, px + 6), py - 8);
+    };
+    const sameZone = (a, b) => a.kind === b.type && a.time === b.time
+      && a.top === b.top && a.bottom === b.bottom && a.dir === b.dir;
+    for (const drawing of selected) {
+      if (drawing.frame !== (this.frame || 'ltf')) continue;
+      const label = drawing.aiLabel.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 40);
+      if (drawing.type === 'swing') {
+        const point = this.data.legs.find((leg) => leg.time === drawing.time && leg.price === drawing.price);
+        if (point) annotate(label, x(point.time), y(point.price));
+        continue;
+      }
+      if (['BOS', 'CHoCH', 'MSS'].includes(drawing.type)) {
+        const event = this.data.events.find((item) => item.from === drawing.from
+          && item.to === drawing.to && item.price === drawing.price);
+        const px = x(event ? (event.from + event.to) / 2 : (drawing.from + drawing.to) / 2);
+        const py = y(drawing.price);
+        if (py == null) continue;
+        if (!event) {
+          g.strokeStyle = '#f5c842';
+          g.setLineDash([2, 3]);
+          g.beginPath(); g.moveTo(x(drawing.from), py); g.lineTo(x(drawing.to), py); g.stroke();
+          g.setLineDash([]);
+        }
+        annotate(label, px, py);
+        continue;
+      }
+      if (drawing.type === 'sweep') {
+        const sweep = this.data.sweeps.find((item) => item.time === drawing.time
+          && item.price === drawing.price && item.dir === drawing.dir);
+        if (sweep) annotate(label, x(sweep.time), y(sweep.price));
+        continue;
+      }
+      if (['premium', 'discount'].includes(drawing.type)) {
+        const top = y(drawing.top), bottom = y(drawing.bottom), left = Math.max(0, x(drawing.from));
+        if (top == null || bottom == null) continue;
+        const color = drawing.type === 'discount' ? UP : DOWN;
+        g.fillStyle = `rgba(${rgbOf(color)},0.08)`;
+        g.fillRect(left, Math.min(top, bottom), width - left, Math.abs(bottom - top));
+        g.strokeStyle = color;
+        g.setLineDash([3, 3]);
+        g.strokeRect(left, Math.min(top, bottom), width - left, Math.abs(bottom - top));
+        g.setLineDash([]);
+        annotate(label, left + 4, Math.min(top, bottom) + 12);
+        continue;
+      }
+      if (drawing.type === 'equilibrium') {
+        const py = y(drawing.price);
+        if (py == null) continue;
+        g.strokeStyle = '#d5d9e6';
+        g.setLineDash([3, 3]);
+        g.beginPath(); g.moveTo(Math.max(0, x(drawing.from)), py); g.lineTo(width, py); g.stroke();
+        g.setLineDash([]);
+        annotate(label, Math.max(0, x(drawing.from)), py);
+        continue;
+      }
+      const zone = { kind: drawing.type, time: drawing.time, top: drawing.top, bottom: drawing.bottom, dir: drawing.dir };
+      const existing = this.data.zones.find((item) => sameZone(item, zone));
+      const visible = near.some((item) => sameZone(item, zone));
+      const top = y(drawing.top), bottom = y(drawing.bottom), left = Math.max(0, x(drawing.time));
+      if (top == null || bottom == null) continue;
+      if (!visible) {
+        const color = drawing.dir === 1 ? UP : DOWN;
+        g.fillStyle = `rgba(${rgbOf(color)},0.06)`;
+        g.fillRect(left, Math.min(top, bottom), width - left, Math.max(1, Math.abs(bottom - top)));
+        g.strokeStyle = color;
+        g.setLineDash([2, 3]);
+        g.strokeRect(left, Math.min(top, bottom), width - left, Math.max(1, Math.abs(bottom - top)));
+        g.setLineDash([]);
+      }
+      if (existing) annotate(label, left + 4, top);
+    }
+  }
   draw(target) {
     if (!this.data) return;
     target.useMediaCoordinateSpace(({ context: g, mediaSize }) => {
@@ -118,6 +240,7 @@ class Overlay {
         g.fillStyle = '#f5b942';
         g.fillText('$ sweep', x(s.time) - 14, py + (s.dir === 1 ? 14 : -8));
       }
+      this.drawAIDrawings(g, mediaSize.width, x, y, near);
       this.drawTrade(g, mediaSize.width, x, y);
     });
   }
@@ -144,6 +267,8 @@ function makeChart(node) {
   return { chart, series, overlay, lines: [], planKey: '', markers: LightweightCharts.createSeriesMarkers(series, []) };
 }
 const charts = { ltf: makeChart($('ltfChart')), htf: makeChart($('htfChart')) };
+charts.ltf.overlay.frame = 'ltf';
+charts.htf.overlay.frame = 'htf';
 
 function drawPlan(a) {
   const c = charts.ltf, p = a.plan;
@@ -165,8 +290,9 @@ function drawPlan(a) {
 
 // ---------- Signal panel ----------
 const trendText = (t) => (t === 1 ? '▲ Bullish' : t === -1 ? '▼ Bearish' : '— Unclear');
-function render(a) {
+function render(a, sourceSignature) {
   state.analysis = a;
+  state.drawingSourceSignature = typeof sourceSignature === 'string' ? sourceSignature : '';
   $('price').textContent = fmt(a.price);
   document.title = `${fmt(a.price)} ${market().name} — LK_FX`;
   $('status').textContent = a.status === 'WAIT' && a.side ? `WAIT · ${a.side} setup` : a.status;
@@ -191,6 +317,63 @@ function render(a) {
   $('factors').replaceChildren(...a.factors.map((f) => el('li', { className: f.ok ? 'ok' : '', textContent: f.label })));
   drawPlan(a);
   track(a);
+  updateDrawingIntelligence(a);
+}
+
+async function updateDrawingIntelligence(analysis) {
+  if (!state.drawingAI || !state.es) return;
+  const sourceSignature = state.drawingSourceSignature;
+  if (!sourceSignature) {
+    if (state.drawingSignature) {
+      state.drawingSignature = '';
+      state.drawingRequestId++;
+      for (const chart of Object.values(charts)) chart.overlay.setAIDrawings([]);
+    }
+    return;
+  }
+  if (sourceSignature === state.drawingSignature) return;
+  state.drawingSignature = sourceSignature;
+  const requestId = ++state.drawingRequestId;
+  const stream = state.es;
+  const requested = {
+    market: state.id,
+    ltf: state.ltf,
+    htf: state.htf,
+    candleTime: analysis.candleTime,
+    sourceSignature,
+  };
+  const requestIsCurrent = () => state.es === stream
+    && state.drawingRequestId === requestId
+    && state.id === requested.market
+    && state.ltf === requested.ltf
+    && state.htf === requested.htf
+    && state.analysis?.candleTime === requested.candleTime
+    && state.drawingSourceSignature === requested.sourceSignature
+    && state.drawingSignature === requested.sourceSignature;
+  for (const chart of Object.values(charts)) chart.overlay.setAIDrawings([]);
+  try {
+    const response = await fetch(`/api/drawings?${query({ sourceSignature })}`, { method: 'POST' });
+    const result = await response.json();
+    if (!requestIsCurrent()) return;
+    if (response.status === 409) return;
+    if (!response.ok) throw new Error(result.error || 'Drawing intelligence is unavailable.');
+    const displayed = {
+      market: state.id,
+      ltf: state.ltf,
+      htf: state.htf,
+      candleTime: state.analysis?.candleTime,
+      sourceSignature: state.drawingSourceSignature,
+    };
+    if (!isDrawingResponseCurrent(result, requested, displayed, requestId, state.drawingRequestId)) return;
+    if (!Array.isArray(result.drawings)) throw new Error('Drawing intelligence returned an invalid response.');
+    for (const frame of ['ltf', 'htf']) {
+      charts[frame].overlay.setAIDrawings(result.drawings.filter((drawing) => drawing.frame === frame));
+    }
+  } catch (error) {
+    if (requestIsCurrent()) {
+      console.warn('Drawing intelligence unavailable; deterministic chart drawings remain active.', error.message);
+    }
+  }
 }
 
 const ENDED = { sl: 'hit the stop loss', tp1: 'hit take profit 1', tp2: 'hit take profit 2', missed: 'ran off without filling', cancelled: 'was cancelled, the higher time frame turned', expired: 'expired unfilled' };
@@ -255,6 +438,9 @@ function connect() {
   const m = market();
   state.lastStatus = null;
   state.analysis = null;
+  state.drawingSignature = '';
+  state.drawingSourceSignature = '';
+  state.drawingRequestId++;
   $('pairName').textContent = m.name;
   $('pairSource').textContent = m.source === 'binance' ? 'Binance' : 'Deriv';
   $('price').textContent = '';
@@ -266,11 +452,11 @@ function connect() {
   $('status').textContent = 'Loading…'; $('note').textContent = ''; $('record').replaceChildren(); $('filters').replaceChildren(); $('plan').replaceChildren(); $('factors').replaceChildren();
   $('meter').style.width = '0'; $('score').textContent = '0 / 100'; $('signalCard').dataset.kind = 'wait';
   $('aiText').textContent = state.ai ? 'Press Analyse for a written read of both time frames.'
-    : 'AI is not connected yet. Add GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
+    : 'AI is not connected yet. Add GEMINI_ANALYSIS_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
   $('aiText').className = state.ai ? 'aitext muted' : 'aitext warn';
   $('aiBtn').disabled = false;
   for (const c of Object.values(charts)) {
-    c.series.setData([]); c.overlay.set(null); c.overlay.setPlan(null);
+    c.series.setData([]); c.overlay.set(null); c.overlay.setPlan(null); c.overlay.setAIDrawings([]);
     c.lines.forEach((l) => c.series.removePriceLine(l));
     c.lines = []; c.planKey = ''; c.markers.setMarkers([]);
     c.series.applyOptions({ priceFormat: { type: 'price', precision: m.decimals, minMove: 10 ** -m.decimals } });
@@ -287,7 +473,7 @@ function connect() {
       charts[k].chart.timeScale().setVisibleLogicalRange({ from: d[k].length - (innerWidth < 700 ? 60 : 130), to: d[k].length + (k === 'ltf' ? 24 : 8) });
       charts[k].chart.priceScale('right').applyOptions({ autoScale: true });
     }
-    render(d.analysis);
+    render(d.analysis, d.drawingSourceSignature);
     setLive(d.open ? 'live' : 'closed', d.open ? 'on' : 'off');
   });
   on('tick', (d) => {
@@ -295,7 +481,7 @@ function connect() {
       const last = charts[k].series.data().at(-1)?.time ?? 0;
       d[k].filter((c) => c.time >= last).forEach((c) => charts[k].series.update(c));
     }
-    render(d.analysis);
+    render(d.analysis, d.drawingSourceSignature);
     setLive(d.open ? 'live' : 'closed', d.open ? 'on' : 'off');
   });
   on('problem', () => setLive('feed delayed', 'off'));
@@ -427,6 +613,7 @@ async function start() {
     if (!res.ok) throw new Error(d.error);
     state.markets = d.markets;
     state.ai = d.ai;
+    state.drawingAI = d.drawingAI === true;
   } catch {
     $('pairName').textContent = 'Markets unavailable, retrying…';
     return setTimeout(start, 4000);

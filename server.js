@@ -6,12 +6,14 @@ import { TF, getMarkets, getSeries, getScanSeries } from './lib/feeds.js';
 import { analyze } from './lib/smc.js';
 import { loadNews, marketFilter } from './lib/filters.js';
 import { aiProvider, explain } from './lib/ai.js';
+import { createDrawingRequestHandler, createDrawingSource, drawingAIAvailable } from './lib/drawing-ai.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 8080;
 const STATIC = {
   '/': ['public/index.html', 'text/html; charset=utf-8'],
   '/app.js': ['public/app.js', 'text/javascript'],
+  '/drawing-sync.js': ['public/drawing-sync.js', 'text/javascript'],
   '/style.css': ['public/style.css', 'text/css'],
   '/art.jpg': ['public/art.jpg', 'image/jpeg'],
   '/logo.png': ['public/logo.png', 'image/png'],
@@ -51,6 +53,8 @@ async function snapshot(market, ltf, htf, get = getSeries) {
   return { ltf: l.candles, htf: h.candles, analysis, open };
 }
 
+const handleDrawingRequest = createDrawingRequestHandler({ resolveMarket: resolve, snapshot });
+
 const json = (res, code, body) => {
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
   res.end(JSON.stringify(body));
@@ -66,12 +70,33 @@ async function stream(req, res, q) {
   streams++;
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
   const send = (event, body) => res.write(`event: ${event}\ndata: ${JSON.stringify(body)}\n\n`);
-  send('snapshot', data);
+  const sourceSignature = (current) => {
+    try {
+      return createDrawingSource({
+        market: market.id,
+        ltf,
+        htf,
+        analysis: current.analysis,
+        htfCandles: current.htf,
+        htfSeconds: TF[htf],
+      }).sourceSignature;
+    } catch (error) {
+      console.error('Drawing source signature failed', error instanceof Error ? error.message : 'Unknown error');
+      return null;
+    }
+  };
+  send('snapshot', { ...data, drawingSourceSignature: sourceSignature(data) });
   let timer, done = false;
   const tick = async () => {
     try {
       data = await snapshot(market, ltf, htf);
-      if (!done) send('tick', { ltf: data.ltf.slice(-3), htf: data.htf.slice(-3), analysis: data.analysis, open: data.open });
+      if (!done) send('tick', {
+        ltf: data.ltf.slice(-3),
+        htf: data.htf.slice(-3),
+        analysis: data.analysis,
+        open: data.open,
+        drawingSourceSignature: sourceSignature(data),
+      });
     } catch (e) {
       if (!done) send('problem', { error: e.message });
     }
@@ -88,7 +113,7 @@ async function ai(res, q) {
   const [id, ltf, htf] = [q.get('id'), q.get('ltf'), q.get('htf')];
   const market = await resolve(id, ltf, htf);
   const provider = aiProvider();
-  if (!provider) return json(res, 503, { error: 'AI is not connected yet. Add GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables.', missingKey: true });
+  if (!provider) return json(res, 503, { error: 'AI is not connected yet. Add GEMINI_ANALYSIS_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables.', missingKey: true });
   const data = await snapshot(market, ltf, htf);
   const { analysis } = data;
   // One written read per setup, so the text does not change from candle to candle.
@@ -162,11 +187,15 @@ http.createServer(async (req, res) => {
       return res.end(await readFile(path.join(root, file)));
     }
     if (url.pathname === '/health') return json(res, 200, { ok: true });
-    if (url.pathname === '/api/markets') return json(res, 200, { markets: await getMarkets(), ai: aiProvider() });
+    if (url.pathname === '/api/markets') return json(res, 200, { markets: await getMarkets(), ai: aiProvider(), drawingAI: drawingAIAvailable() });
     if (url.pathname === '/api/stream') return await stream(req, res, url.searchParams);
     if (url.pathname === '/api/mt5') return await mt5(res, url.searchParams);
     if (url.pathname === '/api/scan') return await scan(res, url.searchParams);
     if (url.pathname === '/api/ai' && req.method === 'POST') return await ai(res, url.searchParams);
+    if (url.pathname === '/api/drawings' && req.method === 'POST') {
+      const result = await handleDrawingRequest(url.searchParams);
+      return json(res, result.status, result.body);
+    }
     json(res, 404, { error: 'Not found' });
   } catch (e) {
     if (!(e instanceof BadRequest)) console.error(url.pathname, e.message);
