@@ -6,7 +6,7 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 # The screens go inside the APK. public/ and mt5.html are shared with the website, so a
-# change there (such as the leg zigzag or the pullback zone label) reaches phones only after a new APK build: run the "Build APK" workflow,
+# change there (such as the major structure labels or the pullback zone label) reaches phones only after a new APK build: run the "Build APK" workflow,
 # or change a file in webapp/, which starts it on merge.
 mkdir "$out/assets"
 cp ../public/index.html ../public/app.js ../public/style.css ../public/mt5.html ../public/art.jpg ../public/logo.png "$out/assets/"
