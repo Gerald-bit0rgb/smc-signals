@@ -309,7 +309,11 @@ function render(a, sourceSignature) {
   renderRecord(a);
   renderFilters(a.filters);
   $('signalCard').dataset.kind = a.status === 'BUY' ? 'buy' : a.status === 'SELL' ? 'sell' : 'wait';
-  $('note').textContent = a.note;
+  const mandatory = a.status === 'WAIT' ? a.factors.filter((factor) => factor.mandatory) : [];
+  const confirmed = mandatory.filter((factor) => factor.ok).length;
+  $('note').textContent = mandatory.length
+    ? `${confirmed}/${mandatory.length} mandatory conditions confirmed. ${a.note}`
+    : a.note;
   $('meter').style.width = `${a.score}%`;
   $('score').textContent = `${a.score} / 100`;
   const p = a.plan;
@@ -324,7 +328,16 @@ function render(a, sourceSignature) {
     $(`${k}Trend`).className = a[k].trend === 1 ? 'up' : a[k].trend === -1 ? 'down' : '';
     charts[k].overlay.set(a[k]);
   }
-  $('factors').replaceChildren(...a.factors.map((f) => el('li', { className: f.ok ? 'ok' : '', textContent: f.label })));
+  $('factors').replaceChildren(...a.factors.map((f) => {
+    if (!f.mandatory) return el('li', { className: f.ok ? 'ok' : '', textContent: f.label });
+    const status = f.ok ? 'PASSED' : 'WAITING';
+    const detail = f.key === 'confirmation' && Number.isFinite(f.price)
+      ? ` ${f.ok ? 'closed' : 'must close'} ${f.comparison} ${f.reference} at ${fmt(f.price)}`
+      : f.key === 'trend'
+        ? ` ${f.label} ${f.requirement}`
+      : ` ${f.label}: ${f.requirement}`;
+    return el('li', { className: f.ok ? 'ok' : '', textContent: `${status} —${detail}` });
+  }));
   drawPlan(a);
   track(a);
   updateDrawingIntelligence(a);
