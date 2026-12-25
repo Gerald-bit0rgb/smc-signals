@@ -1,4 +1,8 @@
-import { isDrawingResponseCurrent } from './drawing-sync.js';
+import {
+  createDrawingRetryController,
+  isDrawingRequestRetryable,
+  isDrawingResponseCurrent,
+} from './drawing-sync.js';
 
 const $ = (id) => document.getElementById(id);
 const TFS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
@@ -12,7 +16,13 @@ const state = {
   category: 'all', source: 'all', watch: load('watch', ['binance:BTCUSDT', 'binance:ETHUSDT', 'deriv:frxEURUSD', 'deriv:frxXAUUSD', 'deriv:OTC_NDX']),
   alerts: false, lastStatus: null, es: null, data: null,
   drawingAI: false, drawingSignature: '', drawingSourceSignature: '', drawingRequestId: 0,
+  drawingInFlight: null,
 };
+const drawingRetry = createDrawingRetryController((sourceSignature) => {
+  if (state.drawingSourceSignature === sourceSignature && state.analysis) {
+    updateDrawingIntelligence(state.analysis);
+  }
+});
 // The pairs that stayed ahead after costs in both halves of the backtest. Added once, so removing one sticks.
 if (!load('bestAdded', false)) {
   state.watch = [...new Set(['deriv:OTC_DJI', 'binance:BNBUSDT', 'binance:BTCUSDT', 'binance:SOLUSDT', 'deriv:OTC_GDAXI', ...state.watch])].slice(0, 50);
@@ -321,8 +331,12 @@ function render(a, sourceSignature) {
 }
 
 async function updateDrawingIntelligence(analysis) {
-  if (!state.drawingAI || !state.es) return;
   const sourceSignature = state.drawingSourceSignature;
+  if (drawingRetry.setSignature(sourceSignature)) {
+    if (state.drawingInFlight?.sourceSignature !== sourceSignature) {
+      state.drawingInFlight?.abortController.abort();
+    }
+  }
   if (!sourceSignature) {
     if (state.drawingSignature) {
       state.drawingSignature = '';
@@ -331,10 +345,17 @@ async function updateDrawingIntelligence(analysis) {
     }
     return;
   }
-  if (sourceSignature === state.drawingSignature) return;
-  state.drawingSignature = sourceSignature;
+  if (!state.drawingAI || !state.es) return;
+  if (state.drawingInFlight?.sourceSignature === sourceSignature
+    || drawingRetry.isPending(sourceSignature)
+    || sourceSignature === state.drawingSignature) return;
+  if (state.drawingInFlight) {
+    state.drawingInFlight.abortController.abort();
+    state.drawingInFlight = null;
+  }
   const requestId = ++state.drawingRequestId;
   const stream = state.es;
+  const abortController = new AbortController();
   const requested = {
     market: state.id,
     ltf: state.ltf,
@@ -348,15 +369,27 @@ async function updateDrawingIntelligence(analysis) {
     && state.ltf === requested.ltf
     && state.htf === requested.htf
     && state.analysis?.candleTime === requested.candleTime
-    && state.drawingSourceSignature === requested.sourceSignature
-    && state.drawingSignature === requested.sourceSignature;
+    && state.drawingSourceSignature === requested.sourceSignature;
+  const request = { sourceSignature, abortController };
+  state.drawingInFlight = request;
   for (const chart of Object.values(charts)) chart.overlay.setAIDrawings([]);
   try {
-    const response = await fetch(`/api/drawings?${query({ sourceSignature })}`, { method: 'POST' });
-    const result = await response.json();
+    const response = await fetch(`/api/drawings?${query({ sourceSignature })}`, {
+      method: 'POST',
+      signal: abortController.signal,
+    });
     if (!requestIsCurrent()) return;
-    if (response.status === 409) return;
-    if (!response.ok) throw new Error(result.error || 'Drawing intelligence is unavailable.');
+    if (response.status === 409) {
+      state.drawingSignature = sourceSignature;
+      drawingRetry.complete();
+      return;
+    }
+    if (!response.ok) {
+      const error = new Error(`Drawing intelligence request failed (${response.status}).`);
+      error.status = response.status;
+      throw error;
+    }
+    const result = await response.json();
     const displayed = {
       market: state.id,
       ltf: state.ltf,
@@ -364,15 +397,31 @@ async function updateDrawingIntelligence(analysis) {
       candleTime: state.analysis?.candleTime,
       sourceSignature: state.drawingSourceSignature,
     };
-    if (!isDrawingResponseCurrent(result, requested, displayed, requestId, state.drawingRequestId)) return;
+    if (!isDrawingResponseCurrent(result, requested, displayed, requestId, state.drawingRequestId)) {
+      if (requestIsCurrent()) {
+        state.drawingSignature = sourceSignature;
+        drawingRetry.complete();
+      }
+      return;
+    }
     if (!Array.isArray(result.drawings)) throw new Error('Drawing intelligence returned an invalid response.');
     for (const frame of ['ltf', 'htf']) {
       charts[frame].overlay.setAIDrawings(result.drawings.filter((drawing) => drawing.frame === frame));
     }
+    state.drawingSignature = sourceSignature;
+    drawingRetry.complete();
   } catch (error) {
     if (requestIsCurrent()) {
+      if (isDrawingRequestRetryable(error.status, error)) {
+        drawingRetry.schedule();
+      } else {
+        state.drawingSignature = sourceSignature;
+        drawingRetry.complete();
+      }
       console.warn('Drawing intelligence unavailable; deterministic chart drawings remain active.', error.message);
     }
+  } finally {
+    if (state.drawingInFlight === request) state.drawingInFlight = null;
   }
 }
 
@@ -434,6 +483,9 @@ function notify(text) {
 function setLive(text, cls) { $('live').textContent = text; $('live').className = `live ${cls}`; }
 
 function connect() {
+  drawingRetry.cancel();
+  state.drawingInFlight?.abortController.abort();
+  state.drawingInFlight = null;
   state.es?.close();
   const m = market();
   state.lastStatus = null;

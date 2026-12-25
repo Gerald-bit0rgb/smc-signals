@@ -10,7 +10,11 @@ import {
   createDrawingRequestHandler,
   createDrawingSource,
 } from '../lib/drawing-ai.js';
-import { isDrawingResponseCurrent } from '../public/drawing-sync.js';
+import {
+  createDrawingRetryController,
+  isDrawingRequestRetryable,
+  isDrawingResponseCurrent,
+} from '../public/drawing-sync.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const candidate = {
@@ -222,6 +226,64 @@ const responseContext = {
   candleTime: 120,
   sourceSignature: 'a'.repeat(64),
 };
+
+test('retries drawing network failures, 429 and server errors but not client conflicts', () => {
+  assert.equal(isDrawingRequestRetryable(undefined, new TypeError('network error')), true);
+  assert.equal(isDrawingRequestRetryable(429, new Error('rate limited')), true);
+  assert.equal(isDrawingRequestRetryable(503, new Error('unavailable')), true);
+  assert.equal(isDrawingRequestRetryable(409, new Error('source changed')), false);
+  assert.equal(isDrawingRequestRetryable(400, new Error('bad request')), false);
+  assert.equal(isDrawingRequestRetryable(403, new Error('forbidden')), false);
+});
+
+test('retries drawing requests with capped exponential backoff and resets on success', () => {
+  const scheduled = [];
+  const callbacks = [];
+  const retry = createDrawingRetryController((signature) => callbacks.push(signature), {
+    setTimer: (callback, delay) => {
+      scheduled.push({ callback, delay });
+      return scheduled.length;
+    },
+    clearTimer: () => {},
+  });
+  retry.setSignature('first');
+  assert.equal(retry.schedule(), 1_000);
+  scheduled.at(-1).callback();
+  assert.deepEqual(callbacks, ['first']);
+  assert.equal(retry.schedule(), 2_000);
+  for (let index = 0; index < 8; index++) {
+    scheduled.at(-1).callback();
+    retry.schedule();
+  }
+  assert.equal(scheduled.at(-1).delay, 30_000);
+  retry.complete();
+  assert.equal(retry.schedule(), 1_000);
+});
+
+test('cancels a pending drawing retry when the source signature changes', () => {
+  const scheduled = [];
+  const cleared = [];
+  const callbacks = [];
+  const retry = createDrawingRetryController((signature) => callbacks.push(signature), {
+    setTimer: (callback, delay) => {
+      scheduled.push({ callback, delay });
+      return scheduled.length;
+    },
+    clearTimer: (timer) => cleared.push(timer),
+  });
+  retry.setSignature('old');
+  retry.schedule();
+  assert.equal(retry.setSignature('new'), true);
+  assert.deepEqual(cleared, [1]);
+  scheduled[0].callback();
+  assert.deepEqual(callbacks, []);
+  assert.equal(retry.schedule(), 1_000);
+  assert.equal(retry.isPending('new'), true);
+  retry.cancel();
+  assert.equal(retry.isPending('new'), false);
+  scheduled[1].callback();
+  assert.deepEqual(callbacks, []);
+});
 
 test('accepts a drawing response matching the currently displayed source', () => {
   assert.equal(isDrawingResponseCurrent(responseContext, responseContext, responseContext, 3, 3), true);
