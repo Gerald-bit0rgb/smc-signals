@@ -104,6 +104,13 @@ class Overlay {
       g.beginPath();
       for (const [i, p] of (this.data.legs || []).entries()) g[i ? 'lineTo' : 'moveTo'](x(p.time), y(p.price));
       g.stroke();
+      g.fillStyle = '#f6ecd4';
+      g.font = 'bold 10px system-ui';
+      for (const p of this.data.legs || []) {
+        const py = y(p.price);
+        if (py != null) g.fillText(p.label, x(p.time) - 7, py + (p.label.endsWith('H') ? -6 : 13));
+      }
+      g.font = '10px system-ui';
       for (const e of this.data.events) line(e.from, e.to, e.price, e.dir === 1 ? UP : DOWN, e.type, e.type === 'CHoCH' ? [] : [4, 3]);
       for (const s of this.data.sweeps) {
         const py = y(s.price);
@@ -175,7 +182,9 @@ function render(a) {
     ['Take profit 1', `${fmt(p.tp1)}  (1:${p.rr1})`], ['Take profit 2', `${fmt(p.tp2)}  (1:${p.rr2.toFixed(1)})`],
   ].flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })]) : []));
   for (const k of ['htf', 'ltf']) {
+    const major = a[k].majorTrend;
     $(`${k}Trend`).textContent = trendText(a[k].trend);
+    $(`${k}Major`).textContent = `Major: ${trendText(major)}`;
     $(`${k}Trend`).className = a[k].trend === 1 ? 'up' : a[k].trend === -1 ? 'down' : '';
     charts[k].overlay.set(a[k]);
   }
@@ -253,6 +262,7 @@ function connect() {
   $('htfTag').textContent = `${state.htf} · higher time frame`;
   $('htfLabel').textContent = `Higher (${state.htf})`;
   $('ltfLabel').textContent = `Entry (${state.ltf})`;
+  $('htfMajor').textContent = ''; $('ltfMajor').textContent = '';
   $('status').textContent = 'Loading…'; $('note').textContent = ''; $('record').replaceChildren(); $('filters').replaceChildren(); $('plan').replaceChildren(); $('factors').replaceChildren();
   $('meter').style.width = '0'; $('score').textContent = '0 / 100'; $('signalCard').dataset.kind = 'wait';
   $('aiText').textContent = state.ai ? 'Press Analyse for a written read of both time frames.'

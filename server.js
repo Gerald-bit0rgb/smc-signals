@@ -92,7 +92,8 @@ async function ai(res, q) {
   const data = await snapshot(market, ltf, htf);
   const { analysis } = data;
   // One written read per setup, so the text does not change from candle to candle.
-  const key = [id, ltf, htf, analysis.plan?.id ?? analysis.candleTime, analysis.status].join('|');
+  const key = [id, ltf, htf, analysis.plan?.id ?? analysis.candleTime, analysis.status,
+    analysis.htf.trend, analysis.ltf.trend, analysis.htf.majorTrend, analysis.ltf.majorTrend].join('|');
   if (!aiCache.has(key)) {
     if (Date.now() - aiWindow > 3600000) { aiWindow = Date.now(); aiCount = 0; }
     if (aiCount >= Number(process.env.AI_HOURLY_LIMIT || 60)) return json(res, 429, { error: 'Hourly AI limit reached. Try again later.' });
