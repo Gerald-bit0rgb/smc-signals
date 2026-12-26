@@ -62,11 +62,11 @@ const PALETTES = {
   violet: ['Cyan / Violet', '#22d3ee', '#a78bfa'],
   gold: ['Gold / Blue', '#facc15', '#5b8cff'],
   mono: ['White / Grey', '#f1f5f9', '#64748b'],
-  classic: ['Green / Red', '#22c58b', '#f45368'],
+  classic: ['Green / Red', '#10b981', '#f87171'],
 };
 const ENTRY = '#d5d9e6'; // neutral, so it never looks like either side
 const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join();
-let palette = load('palette', 'blue'), UP, DOWN;
+let palette = load('palette', 'classic'), UP, DOWN;
 function usePalette(name) {
   palette = PALETTES[name] ? name : 'blue';
   [, UP, DOWN] = PALETTES[palette];
@@ -321,10 +321,10 @@ class Overlay {
 function makeChart(node) {
   const chart = LightweightCharts.createChart(node, {
     autoSize: true,
-    layout: { background: { color: 'transparent' }, textColor: '#8293a1', attributionLogo: true },
-    grid: { vertLines: { color: '#1d2a35' }, horzLines: { color: '#1d2a35' } },
-    timeScale: { timeVisible: true, borderColor: '#263541', rightOffset: 10 },
-    rightPriceScale: { borderColor: '#263541' },
+    layout: { background: { color: 'transparent' }, textColor: '#9291ad', attributionLogo: true },
+    grid: { vertLines: { color: '#211f3a' }, horzLines: { color: '#211f3a' } },
+    timeScale: { timeVisible: true, borderColor: '#292844', rightOffset: 10 },
+    rightPriceScale: { borderColor: '#292844' },
     crosshair: { mode: 0 },
     // The page scrolls over the charts: the wheel zooms only with Ctrl (or a trackpad pinch).
     handleScroll: { mouseWheel: false, vertTouchDrag: false },
