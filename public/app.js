@@ -12,6 +12,7 @@ import {
   snapManualPrice,
   writeManualDrawings,
 } from './manual-drawings.js';
+import { replayMetrics } from './replay-stats.js';
 
 const $ = (id) => document.getElementById(id);
 const TFS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
@@ -712,11 +713,17 @@ function renderFilters({ session, news }) {
 }
 
 function renderRecord(a) {
-  const lines = [];
-  if (a.last) lines.push(`Last setup: ${a.last.side} at ${fmt(a.last.entry)} ${ENDED[a.last.result]}.`);
-  const { wins, losses } = a.record;
-  if (wins + losses) lines.push(`Entered trades on these candles: ${wins} reached a target, ${losses} stopped out.`);
-  $('record').replaceChildren(...lines.map((t) => el('p', { textContent: t })));
+  const { wins, losses, expired, resolved, targetRate } = replayMetrics(a.record);
+  $('replayWins').textContent = wins;
+  $('replayLosses').textContent = losses;
+  $('replayExpired').textContent = expired;
+  $('replayRate').textContent = targetRate == null ? '—' : `${Math.round(targetRate * 100)}%`;
+  $('replaySample').textContent = resolved
+    ? `Based on ${resolved} target/stop outcomes in available candle history.`
+    : 'No target/stop outcomes in available candle history yet.';
+  $('replayLast').textContent = a.last
+    ? `Last setup: ${a.last.side} at ${fmt(a.last.entry)} ${ENDED[a.last.result]}.`
+    : '';
 }
 
 function track(a) {

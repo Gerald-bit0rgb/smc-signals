@@ -19,6 +19,7 @@ Open `http://localhost:8080`.
 - Use the vertical tool rail beside either chart to select **Level**, **Trendline**, or **Zone**, then click one or two points on that chart. The rails are available on both charts; drawings are saved locally by market and timeframe, and **Undo** applies to that chart.
 - Click the magnet icon to cycle **Off**, **Weak**, and **Strong**. Weak snaps within 12 screen pixels of a candle's open, high, low, or close; Strong always snaps to the nearest of those prices. Off preserves the exact clicked price.
 - Toggle the bell on either chart rail before placing a horizontal level to enable price-cross alerts. The website can play a sound/show browser notifications; in the Android app, manual-level alerts can show a native notification while the chart is open.
+- The signal outcomes card summarizes target hits, stop-outs, and expired setups from the current pair's available candle replay. Its target rate excludes expired, cancelled-before-target, and open setups; it is not live-account performance.
 - The Android app's background service continues checking engine signals for the synced market watchlist. It does not monitor manually drawn levels while the app is backgrounded.
 - Browser notifications require permission. On Android, allow notifications for LK_FX in system settings.
 
