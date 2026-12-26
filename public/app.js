@@ -817,7 +817,9 @@ function connect() {
   $('htfLabel').textContent = `Higher (${state.htf})`;
   $('ltfLabel').textContent = `Entry (${state.ltf})`;
   $('htfMajor').textContent = ''; $('ltfMajor').textContent = '';
-  $('status').textContent = 'Loading…'; $('note').textContent = ''; $('record').replaceChildren(); $('filters').replaceChildren(); $('plan').replaceChildren(); $('factors').replaceChildren();
+  $('status').textContent = 'Loading…'; $('note').textContent = ''; $('filters').replaceChildren(); $('plan').replaceChildren(); $('factors').replaceChildren();
+  $('replayWins').textContent = '—'; $('replayLosses').textContent = '—'; $('replayExpired').textContent = '—'; $('replayRate').textContent = '—';
+  $('replaySample').textContent = ''; $('replayLast').textContent = '';
   $('meter').style.width = '0'; $('score').textContent = '0 / 100'; $('signalCard').dataset.kind = 'wait';
   $('aiText').textContent = state.ai ? 'Generate commentary on engine structure and market conditions.'
     : 'AI is not connected yet. Add GEMINI_ANALYSIS_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
