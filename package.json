@@ -6,8 +6,9 @@
     "lib": "lib"
   },
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test"
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --test",
+    "check": "node --check server.js && node --check lib/*.js && node --check public/*.js && node --test"
   },
   "keywords": [],
   "author": "",

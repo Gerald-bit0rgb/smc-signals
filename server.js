@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { TF, getMarkets, getSeries, getScanSeries } from './lib/feeds.js';
-import { analyze } from './lib/smc.js';
+import { analyze, STRATEGY_PRESETS } from './lib/smc.js';
 import { loadNews, marketFilter } from './lib/filters.js';
-import { aiProvider, explain } from './lib/ai.js';
+import { aiProvider, commentaryCacheKey, explain } from './lib/ai.js';
 import { createDrawingRequestHandler, createDrawingSource, drawingAIAvailable } from './lib/drawing-ai.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -22,7 +22,12 @@ const STATIC = {
   '/chart.js': ['node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js', 'text/javascript'],
 };
 
-class BadRequest extends Error {}
+class BadRequest extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'BadRequest';
+  }
+}
 
 async function resolve(id, ltf, htf) {
   if (!TF[ltf] || !TF[htf] || TF[htf] <= TF[ltf]) throw new BadRequest('The higher time frame must be larger than the entry time frame');
@@ -32,14 +37,27 @@ async function resolve(id, ltf, htf) {
 }
 
 const locks = new Map();
-async function snapshot(market, ltf, htf, get = getSeries) {
+function strategyPreset(id, ltf, htf) {
+  const preset = STRATEGY_PRESETS[id];
+  if (!preset) throw new BadRequest('Unknown signal strategy');
+  if (preset.experimental && (ltf !== '15m' || htf !== '4h')) {
+    throw new BadRequest('The HTF-zone experiment is available only for 15m entry / 4h higher timeframes');
+  }
+  return preset;
+}
+
+async function snapshot(market, ltf, htf, get = getSeries, strategyId = 'standard') {
+  const preset = strategyPreset(strategyId, ltf, htf);
   const [l, h] = await Promise.all([
     get(market.source, market.symbol, ltf),
     get(market.source, market.symbol, htf),
     loadNews(),
   ]);
-  const key = `${market.id}|${ltf}|${htf}`;
-  const analysis = analyze(h.candles, l.candles, TF[htf], TF[ltf], locks.get(key), marketFilter(market, TF[ltf]));
+  const key = `${market.id}|${ltf}|${htf}|${strategyId}`;
+  const analysis = analyze(h.candles, l.candles, TF[htf], TF[ltf], locks.get(key),
+    marketFilter(market, TF[ltf]), undefined, preset.rules);
+  analysis.strategy = strategyId;
+  analysis.strategyLabel = preset.label;
   // Remember the setup on show, so its levels cannot shift as older candles drop out of history.
   if (analysis.plan) {
     locks.set(key, analysis.plan);
@@ -56,6 +74,9 @@ async function snapshot(market, ltf, htf, get = getSeries) {
 const handleDrawingRequest = createDrawingRequestHandler({ resolveMarket: resolve, snapshot });
 
 const json = (res, code, body) => {
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
+  res.setHeader('x-frame-options', 'SAMEORIGIN');
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
   res.end(JSON.stringify(body));
 };
@@ -63,9 +84,11 @@ const json = (res, code, body) => {
 let streams = 0;
 async function stream(req, res, q) {
   const [id, ltf, htf] = [q.get('id'), q.get('ltf'), q.get('htf')];
+  const strategyId = q.get('strategy') || 'standard';
+  strategyPreset(strategyId, ltf, htf);
   const market = await resolve(id, ltf, htf);
   if (streams >= 200) return json(res, 503, { error: 'Server is busy' });
-  let data = await snapshot(market, ltf, htf);
+  let data = await snapshot(market, ltf, htf, getSeries, strategyId);
   if (res.destroyed) return;
   streams++;
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
@@ -89,7 +112,7 @@ async function stream(req, res, q) {
   let timer, done = false;
   const tick = async () => {
     try {
-      data = await snapshot(market, ltf, htf);
+      data = await snapshot(market, ltf, htf, getSeries, strategyId);
       if (!done) send('tick', {
         ltf: data.ltf.slice(-3),
         htf: data.htf.slice(-3),
@@ -111,27 +134,65 @@ const aiCache = new Map();
 let aiWindow = 0, aiCount = 0;
 async function ai(res, q) {
   const [id, ltf, htf] = [q.get('id'), q.get('ltf'), q.get('htf')];
+  const strategyId = q.get('strategy') || 'standard';
+  const requestedCandleTime = q.get('candleTime');
+  if (requestedCandleTime != null
+    && (!/^\d{1,12}$/.test(requestedCandleTime) || !Number.isSafeInteger(Number(requestedCandleTime)))) {
+    throw new BadRequest('The AI source candle time is invalid');
+  }
+  const preset = strategyPreset(strategyId, ltf, htf);
   const market = await resolve(id, ltf, htf);
   const provider = aiProvider();
   if (!provider) return json(res, 503, { error: 'AI is not connected yet. Add GEMINI_ANALYSIS_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables.', missingKey: true });
-  const data = await snapshot(market, ltf, htf);
+  const data = await snapshot(market, ltf, htf, getSeries, strategyId);
   const { analysis } = data;
-  // One written read per setup, so the text does not change from candle to candle.
-  const key = [id, ltf, htf, analysis.plan?.id ?? analysis.candleTime, analysis.status,
-    analysis.htf.trend, analysis.ltf.trend, analysis.htf.majorTrend, analysis.ltf.majorTrend].join('|');
+  if (requestedCandleTime != null && Number(requestedCandleTime) !== analysis.candleTime) {
+    return json(res, 409, { error: 'The chart changed before commentary was generated. Analyse the current snapshot again.' });
+  }
+  // Cache once per engine snapshot so commentary cannot silently describe older candles.
+  const key = commentaryCacheKey({
+    id, ltf, htf, strategyId, analysis,
+  });
   if (!aiCache.has(key)) {
     if (Date.now() - aiWindow > 3600000) { aiWindow = Date.now(); aiCount = 0; }
     if (aiCount >= Number(process.env.AI_HOURLY_LIMIT || 60)) return json(res, 429, { error: 'Hourly AI limit reached. Try again later.' });
     aiCount++;
-    const rows = (c) => c.slice(-40).map((x) => [x.time, x.open, x.high, x.low, x.close]);
-    // Levels at the market's precision, so the written read quotes what the chart shows.
-    const n = (v) => Number(v.toFixed(market.decimals)), p = analysis.plan;
-    const engine = p ? { ...analysis, plan: { ...p, entry: n(p.entry), sl: n(p.sl), tp1: n(p.tp1), tp2: n(p.tp2), rr2: Number(p.rr2.toFixed(1)) } } : analysis;
+    const structure = (frame) => ({
+      trend: frame.trend,
+      majorTrend: frame.majorTrend,
+      legs: frame.legs.slice(-8).map((leg) => leg.label),
+      events: frame.events.map(({ type, dir }) => ({ type, direction: dir === 1 ? 'bullish' : 'bearish' })),
+      sweeps: frame.sweeps.map(({ dir }) => dir === 1 ? 'bullish' : 'bearish'),
+      zones: [...new Set(frame.zones.map((zone) => zone.kind))],
+    });
+    const p = analysis.plan, session = analysis.filters?.session, news = analysis.filters?.news;
+    const engine = {
+      strategy: preset.label,
+      status: analysis.status,
+      side: analysis.side,
+      htf: structure(analysis.htf),
+      ltf: structure(analysis.ltf),
+      factors: analysis.factors.map(({ label, ok, mandatory }) => ({ label, passed: ok, mandatory: Boolean(mandatory) })),
+      plan: p ? {
+        present: true,
+        side: p.dir === 1 ? 'BUY' : 'SELL',
+        alreadyFilled: p.filledAt != null,
+        tp1Reached: p.tp1At != null,
+        zone: `${p.zone.frame} ${p.zone.kind}`,
+        entryDistance: 'within configured chase limit',
+        stopDistance: 'within configured maximum',
+        target: 'nearest opposing higher-timeframe swing passed the minimum reward-to-risk filter',
+      } : null,
+      filters: analysis.filters ? {
+        session: { allowed: session?.ok ?? null, names: session?.names ?? [] },
+        news: { blocking: Boolean(news?.blocking), available: news?.available ?? null },
+      } : null,
+    };
     const job = explain({
       pair: market.name, entryTimeframe: ltf, higherTimeframe: htf, engine,
-      candleColumns: ['unixTime', 'open', 'high', 'low', 'close'],
-      higherCandles: rows(data.htf), entryCandles: rows(data.ltf),
-    }).then((text) => ({ text, provider, at: Date.now() }));
+    }).then((text) => ({
+      text, provider, at: Date.now(), candleTime: analysis.candleTime, strategy: strategyId,
+    }));
     aiCache.set(key, job);
     job.catch(() => aiCache.delete(key));
     if (aiCache.size > 500) aiCache.delete(aiCache.keys().next().value);
@@ -164,10 +225,12 @@ async function mt5(res, q) {
 async function scan(res, q) {
   const ids = (q.get('ids') || '').split(',').filter(Boolean).slice(0, 51);
   const [ltf, htf] = [q.get('ltf'), q.get('htf')];
+  const strategyId = q.get('strategy') || 'standard';
+  strategyPreset(strategyId, ltf, htf);
   const out = await Promise.all(ids.map(async (id) => {
     try {
       const market = await resolve(id, ltf, htf);
-      const { analysis: a } = await snapshot(market, ltf, htf, getScanSeries);
+      const { analysis: a } = await snapshot(market, ltf, htf, getScanSeries, strategyId);
       const p = a.plan, n = (v) => v.toFixed(market.decimals);
       return { id, name: market.name, status: a.status, side: a.side, score: a.score,
         ...(p && { levels: `Entry ${n(p.entry)} · SL ${n(p.sl)} · TP ${n(p.tp1)}` }) };

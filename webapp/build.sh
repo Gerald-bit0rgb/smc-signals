@@ -9,7 +9,7 @@ out=$(mktemp -d)
 # change there (such as the major structure labels or the pullback zone label) reaches phones only after a new APK build: run the "Build APK" workflow,
 # or change a file in webapp/, which starts it on merge.
 mkdir "$out/assets"
-cp ../public/index.html ../public/app.js ../public/style.css ../public/mt5.html ../public/art.jpg ../public/logo.png "$out/assets/"
+cp ../public/index.html ../public/app.js ../public/drawing-sync.js ../public/style.css ../public/mt5.html ../public/art.jpg ../public/logo.png "$out/assets/"
 curl -fsSL https://unpkg.com/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js -o "$out/assets/chart.js"
 "$BUILD_TOOLS/aapt2" compile --dir res -o "$out/res.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest AndroidManifest.xml --java "$out/gen" \

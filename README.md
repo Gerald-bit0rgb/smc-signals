@@ -1,0 +1,60 @@
+# SMC Signals
+
+Live Smart Money Concepts signal engine for Binance and Deriv markets. The engine owns signal direction, entry, stop loss, targets, and lifecycle; AI is commentary-only.
+
+## Run locally
+
+Requirements: Node.js 22 or newer.
+
+```sh
+npm ci
+cp .env.example .env
+npm start
+```
+
+Open `http://localhost:8080`.
+
+## Environment
+
+Copy `.env.example` to `.env`. Provider keys are optional for deterministic chart signals:
+
+- `ANTHROPIC_API_KEY`: written commentary through Claude
+- `OPENAI_API_KEY`: written commentary through OpenAI
+- `GEMINI_ANALYSIS_API_KEY`: written commentary through Gemini
+- `GEMINI_API_KEY`: compatibility fallback for Gemini written commentary
+- `GEMINI_DRAWING_API_KEY`: optional chart-drawing selection
+- `GEMINI_DRAWING_MODEL`: optional drawing model override
+- `AI_MODEL`: optional written-analysis model override
+- `AI_HOURLY_LIMIT`: written-analysis request cap per hour, default `60`
+- `DRAWING_HOURLY_LIMIT`: drawing-selection request cap per hour, default `30`
+- `PORT`: HTTP port, default `8080`
+
+Never commit API keys. A provider key is not a trading credential and does not change engine levels.
+
+## Production container
+
+```sh
+docker build -t smc-signals .
+docker run --rm -p 8080:8080 \
+  -e GEMINI_ANALYSIS_API_KEY= \
+  smc-signals
+```
+
+Prefer passing secrets through the hosting platform's secret manager. The container exposes `/health` for platform probes.
+
+## Verification
+
+```sh
+npm run check
+```
+
+The check runs JavaScript syntax validation and the Node test suite. Tests cover signal lifecycle, stop/target quality, AI response safety, drawing-source integrity, and strategy isolation.
+
+## Deployment notes
+
+- The production process is `npm start` or `node server.js`.
+- Deploy public TLS termination and a persistent, restart-safe process.
+- Keep provider keys server-side only.
+- The experimental `htf-zones` strategy is limited to 15m entry / 4h higher timeframes.
+- MT5 continues to use Standard rules and does not activate experimental strategies.
+- Signals are educational and can lose; no AI provider is authorized to change trade levels.

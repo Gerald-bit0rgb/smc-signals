@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['webapp/**', '.github/workflows/apk.yml']
+    paths: ['webapp/**', 'public/**', '.github/workflows/apk.yml']
 permissions:
   contents: write
 jobs:

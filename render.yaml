@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: smc-signals
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 8080
+      - key: AI_HOURLY_LIMIT
+        value: 60
+      - key: DRAWING_HOURLY_LIMIT
+        value: 30
