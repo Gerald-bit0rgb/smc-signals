@@ -100,7 +100,7 @@ button.ghost:hover, .platform-link:hover { background: var(--panel-hover); borde
 
 main {
   display: grid;
-  grid-template-columns: 245px minmax(390px, 1fr) 350px;
+  grid-template-columns: 215px minmax(520px, 1.7fr) 320px;
   align-items: start;
   gap: 12px;
   max-width: 2100px;
@@ -195,6 +195,26 @@ kbd { min-width: 17px; padding: 1px 4px; border: 1px solid var(--line); border-r
 .legend-line { display: inline-block; width: 13px; border-top: 2px solid var(--blue); }
 .legend-line.trade { border-color: var(--gold); }
 .legend-box { width: 11px; height: 9px; border: 1px solid #35c49a88; background: #35c49a20; }
+.drawing-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 36px;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #101820;
+}
+.toolbar-label { padding: 0 4px; color: var(--muted); font-size: 8px; font-weight: 750; letter-spacing: .11em; }
+.tool-button { padding: 5px 7px; border-color: transparent; background: transparent; color: #aab8c2; font-size: 9px; }
+.tool-button:hover { background: var(--panel-hover); color: var(--text); }
+.tool-button.active { border-color: #72a7d844; background: #72a7d81c; color: #a9cbea; }
+.tool-button.clear { color: #d5989b; }
+.draw-alert { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; color: var(--muted); font-size: 9px; white-space: nowrap; }
+.draw-alert input { accent-color: var(--gold); }
+.toolbar-spacer { flex: 1; }
+.drawing-hint { flex-basis: 100%; min-height: 12px; padding: 1px 4px; color: var(--muted); font-size: 8px; }
 .chartbox {
   position: relative;
   height: clamp(320px, 38vh, 430px);
@@ -204,7 +224,7 @@ kbd { min-width: 17px; padding: 1px 4px; border: 1px solid var(--line); border-r
   background: #0c1319;
   box-shadow: var(--shadow);
 }
-.chartbox.main { height: clamp(430px, 58vh, 700px); }
+.chartbox.main { height: clamp(470px, 64vh, 760px); }
 .chart { position: absolute; inset: 0; }
 .tag {
   position: absolute;
@@ -310,14 +330,14 @@ dd { text-align: right; font-weight: 650; white-space: pre; }
   header { grid-template-columns: 175px minmax(160px, 1fr); }
   .controls { grid-column: 1 / -1; justify-content: flex-start; }
   .strategy-hint { grid-column: 1 / -1; margin-top: -7px; }
-  main { grid-template-columns: 220px minmax(360px, 1fr) 320px; padding: 10px; }
+  main { grid-template-columns: 215px minmax(420px, 1fr) 310px; padding: 10px; }
 }
 @media (max-width: 1050px) {
   main { grid-template-columns: 220px minmax(0, 1fr); }
   .panel { position: static; grid-column: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: none; overflow: visible; }
   .disclaimer { grid-column: 1 / -1; }
   .markets { top: 155px; max-height: calc(100vh - 170px); }
-  .chartbox.main { height: 54vh; min-height: 400px; }
+  .chartbox.main { height: 60vh; min-height: 430px; }
 }
 @media (max-width: 700px) {
   header { position: static; grid-template-columns: 1fr; gap: 10px; padding: 12px; }
@@ -332,8 +352,10 @@ dd { text-align: right; font-weight: 650; white-space: pre; }
   .charts { order: 1; width: 100%; gap: 8px; }
   .chart-heading { align-items: flex-start; flex-direction: column; }
   .chart-legend { justify-content: flex-start; gap: 9px; }
-  .chartbox.main { height: 52vh; min-height: 350px; max-height: 520px; }
+  .chartbox.main { height: 58vh; min-height: 380px; max-height: 580px; }
   .chartbox { height: 39vh; min-height: 275px; }
+  .drawing-toolbar { gap: 3px; }
+  .drawing-hint { order: 10; }
   .panel { order: 2; display: flex; width: 100%; gap: 9px; }
   .markets { position: static; order: 3; width: 100%; max-height: 390px; min-height: 330px; }
   .card { padding: 12px; }

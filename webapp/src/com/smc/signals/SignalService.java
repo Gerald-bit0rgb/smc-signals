@@ -79,9 +79,11 @@ public class SignalService extends Service {
     private String check() throws IOException, JSONException {
         SharedPreferences p = prefs(this);
         String ids = p.getString("ids", ""), ltf = p.getString("ltf", "15m"), htf = p.getString("htf", "4h");
+        String strategy = p.getString("strategy", "standard");
         if (ids.isEmpty()) return "Waiting for the app to load your pairs";
         Uri url = Uri.parse(MainActivity.SITE + "api/scan").buildUpon()
-                .appendQueryParameter("ids", ids).appendQueryParameter("ltf", ltf).appendQueryParameter("htf", htf).build();
+                .appendQueryParameter("ids", ids).appendQueryParameter("ltf", ltf)
+                .appendQueryParameter("htf", htf).appendQueryParameter("strategy", strategy).build();
         HttpURLConnection c = (HttpURLConnection) new URL(url.toString()).openConnection();
         c.setConnectTimeout(90000); // a sleeping server can take a minute to wake
         c.setReadTimeout(90000);
@@ -100,7 +102,7 @@ public class SignalService extends Service {
             if (row.has("error")) continue;
             read++;
             String id = row.getString("id"), now = row.getString("status");
-            String key = id + "|" + ltf + "|" + htf;
+            String key = id + "|" + ltf + "|" + htf + "|" + strategy;
             long time = System.currentTimeMillis();
             if (Rules.shouldNotify(p.getString("status|" + key, ""), now,
                     p.getLong("sent|" + key + "|" + now, 0), time, Rules.candleMs(ltf))) {

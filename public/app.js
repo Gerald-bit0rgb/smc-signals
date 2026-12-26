@@ -3,6 +3,14 @@ import {
   isDrawingRequestRetryable,
   isDrawingResponseCurrent,
 } from './drawing-sync.js';
+import {
+  crossedLevel,
+  drawingStorageKey,
+  isManualDrawingValid,
+  MAX_MANUAL_DRAWINGS,
+  readManualDrawings,
+  writeManualDrawings,
+} from './manual-drawings.js';
 
 const $ = (id) => document.getElementById(id);
 const TFS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
@@ -19,7 +27,12 @@ const state = {
   alerts: false, lastStatus: null, es: null, data: null,
   drawingAI: false, drawingSignature: '', drawingSourceSignature: '', drawingRequestId: 0,
   drawingInFlight: null,
+  manualTool: null, pendingManualPoint: null, lastManualFrame: 'ltf', manualLastPrices: { ltf: null, htf: null },
+  audioContext: null,
 };
+window.smcSignalState = () => state.markets.length
+  ? [[...new Set([state.id, ...state.watch])].slice(0, 51).join(), state.ltf, state.htf, state.strategy]
+  : null;
 const drawingRetry = createDrawingRetryController((sourceSignature) => {
   if (state.drawingSourceSignature === sourceSignature && state.analysis) {
     updateDrawingIntelligence(state.analysis);
@@ -93,10 +106,11 @@ function validAIDrawing(drawing) {
 }
 
 class Overlay {
-  constructor() { this.data = null; this.aiDrawings = []; }
+  constructor() { this.data = null; this.aiDrawings = []; this.manualDrawings = []; }
   attached({ chart, series, requestUpdate }) { this.chart = chart; this.series = series; this.request = requestUpdate; }
   set(data) { this.data = data; this.request?.(); }
   setPlan(plan) { this.plan = plan; this.request?.(); }
+  setManualDrawings(drawings) { this.manualDrawings = drawings; this.request?.(); }
   setAIDrawings(drawings) {
     const seen = new Set();
     this.aiDrawings = (Array.isArray(drawings) ? drawings : []).filter((drawing) => {
@@ -207,6 +221,44 @@ class Overlay {
       if (existing) annotate(label, left + 4, top);
     }
   }
+  drawManualDrawings(g, width, x, y) {
+    for (const drawing of this.manualDrawings) {
+      if (drawing.type === 'level') {
+        const py = y(drawing.price), left = Math.max(0, x(drawing.time));
+        if (py == null) continue;
+        g.strokeStyle = drawing.alert ? '#f5c842' : '#72a7d8';
+        g.fillStyle = g.strokeStyle;
+        g.setLineDash(drawing.alert ? [5, 3] : []);
+        g.beginPath(); g.moveTo(left, py); g.lineTo(width, py); g.stroke();
+        g.setLineDash([]);
+        const label = `${drawing.alert ? 'ALERT · ' : ''}LEVEL ${fmt(drawing.price)}`;
+        g.fillText(label, width - g.measureText(label).width - 7, py - 5);
+        continue;
+      }
+      const x1 = x(drawing.time1), x2 = x(drawing.time2);
+      const y1 = y(drawing.price1), y2 = y(drawing.price2);
+      if (y1 == null || y2 == null) continue;
+      if (drawing.type === 'trendline') {
+        g.strokeStyle = '#72a7d8';
+        g.setLineDash([]);
+        g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+        g.fillStyle = '#72a7d8';
+        g.beginPath(); g.arc(x1, y1, 3, 0, Math.PI * 2); g.arc(x2, y2, 3, 0, Math.PI * 2); g.fill();
+        continue;
+      }
+      const left = Math.max(0, Math.min(x1, x2)), top = Math.min(y1, y2);
+      const rectWidth = Math.max(1, Math.min(width, Math.max(x1, x2)) - left);
+      const rectHeight = Math.max(1, Math.abs(y2 - y1));
+      g.fillStyle = 'rgba(114,167,216,0.12)';
+      g.fillRect(left, top, rectWidth, rectHeight);
+      g.strokeStyle = '#72a7d8';
+      g.setLineDash([4, 3]);
+      g.strokeRect(left, top, rectWidth, rectHeight);
+      g.setLineDash([]);
+      g.fillStyle = '#9fc3e5';
+      g.fillText('MANUAL ZONE', left + 5, top + 12);
+    }
+  }
   draw(target) {
     if (!this.data) return;
     target.useMediaCoordinateSpace(({ context: g, mediaSize }) => {
@@ -256,6 +308,7 @@ class Overlay {
         g.fillText('$ sweep', x(s.time) - 14, py + (s.dir === 1 ? 14 : -8));
       }
       this.drawAIDrawings(g, mediaSize.width, x, y, near);
+      this.drawManualDrawings(g, mediaSize.width, x, y);
       this.drawTrade(g, mediaSize.width, x, y);
     });
   }
@@ -264,10 +317,10 @@ class Overlay {
 function makeChart(node) {
   const chart = LightweightCharts.createChart(node, {
     autoSize: true,
-    layout: { background: { color: 'transparent' }, textColor: '#ab9a72', attributionLogo: true },
-    grid: { vertLines: { color: '#2a200c' }, horzLines: { color: '#2a200c' } },
-    timeScale: { timeVisible: true, borderColor: '#4a3813', rightOffset: 8 },
-    rightPriceScale: { borderColor: '#4a3813' },
+    layout: { background: { color: 'transparent' }, textColor: '#8293a1', attributionLogo: true },
+    grid: { vertLines: { color: '#1d2a35' }, horzLines: { color: '#1d2a35' } },
+    timeScale: { timeVisible: true, borderColor: '#263541', rightOffset: 10 },
+    rightPriceScale: { borderColor: '#263541' },
     crosshair: { mode: 0 },
     // The page scrolls over the charts: the wheel zooms only with Ctrl (or a trackpad pinch).
     handleScroll: { mouseWheel: false, vertTouchDrag: false },
@@ -279,11 +332,145 @@ function makeChart(node) {
   });
   const overlay = new Overlay();
   series.attachPrimitive(overlay);
-  return { chart, series, overlay, lines: [], planKey: '', markers: LightweightCharts.createSeriesMarkers(series, []) };
+  return { chart, series, overlay, container: node, lines: [], planKey: '', markers: LightweightCharts.createSeriesMarkers(series, []) };
 }
 const charts = { ltf: makeChart($('ltfChart')), htf: makeChart($('htfChart')) };
 charts.ltf.overlay.frame = 'ltf';
 charts.htf.overlay.frame = 'htf';
+
+function drawingKey(frame) {
+  return drawingStorageKey(state.id, state.ltf, state.htf, frame);
+}
+function getManualDrawings(frame) {
+  return readManualDrawings(localStorage, drawingKey(frame));
+}
+function refreshManualDrawings() {
+  for (const frame of ['ltf', 'htf']) charts[frame].overlay.setManualDrawings(getManualDrawings(frame));
+}
+function showDrawingHint(message) { $('drawHint').textContent = message; }
+function selectManualTool(tool) {
+  state.manualTool = state.manualTool === tool ? null : tool;
+  state.pendingManualPoint = null;
+  for (const frame of ['ltf', 'htf']) charts[frame].container.style.cursor = state.manualTool ? 'crosshair' : '';
+  for (const [id, type] of [['drawLevel', 'level'], ['drawTrend', 'trendline'], ['drawZone', 'zone']]) {
+    const active = state.manualTool === type;
+    $(id).classList.toggle('active', active);
+    $(id).setAttribute('aria-pressed', String(active));
+  }
+  const instructions = {
+    level: 'Click a chart to place a horizontal level.',
+    trendline: 'Click two points on the same chart.',
+    zone: 'Click two corners on the same chart.',
+  };
+  showDrawingHint(state.manualTool ? instructions[state.manualTool] : 'Choose a tool, then click a chart.');
+}
+function persistManualDrawing(drawing) {
+  const current = getManualDrawings(drawing.frame);
+  if (current.length >= MAX_MANUAL_DRAWINGS) {
+    showDrawingHint(`Drawing limit reached (${MAX_MANUAL_DRAWINGS} per chart). Undo or clear drawings first.`);
+    return false;
+  }
+  try {
+    current.push(drawing);
+    writeManualDrawings(localStorage, drawingKey(drawing.frame), current);
+    refreshManualDrawings();
+    return true;
+  } catch (error) {
+    console.error('Could not save manual chart drawing', error);
+    showDrawingHint('Could not save drawing in this browser. Check available storage.');
+    return false;
+  }
+}
+function newDrawingId() {
+  return globalThis.crypto?.randomUUID?.() ?? `drawing-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+function chartTimeSeconds(time) {
+  if (typeof time === 'number' && Number.isFinite(time)) return time;
+  if (time && typeof time === 'object' && Number.isInteger(time.year)
+    && Number.isInteger(time.month) && Number.isInteger(time.day)) {
+    return Date.UTC(time.year, time.month - 1, time.day) / 1000;
+  }
+  return null;
+}
+function handleManualChartClick(frame, param) {
+  if (!state.manualTool || !param.point || param.point.x < 0 || param.point.y < 0) return;
+  state.lastManualFrame = frame;
+  const time = chartTimeSeconds(param.time);
+  const price = charts[frame].series.coordinateToPrice(param.point.y);
+  if (!Number.isFinite(time) || !Number.isFinite(price) || price <= 0) return;
+
+  if (state.manualTool === 'level') {
+    const saved = persistManualDrawing({
+      id: newDrawingId(), frame, type: 'level', time, price, alert: $('drawAlert').checked,
+    });
+    if (saved) showDrawingHint($('drawAlert').checked
+        ? `Alert level saved at ${fmt(price)}. It triggers when live price crosses it.`
+      : `Horizontal level saved at ${fmt(price)}.`);
+    return;
+  }
+
+  const first = state.pendingManualPoint;
+  if (!first || first.frame !== frame) {
+    state.pendingManualPoint = { frame, time, price };
+    showDrawingHint(`First point set on ${frame.toUpperCase()}. Click a second point on the same chart.`);
+    return;
+  }
+  const drawing = {
+    id: newDrawingId(), frame, type: state.manualTool,
+    time1: first.time, price1: first.price, time2: time, price2: price,
+  };
+  if (persistManualDrawing(drawing)) {
+    showDrawingHint(`${state.manualTool === 'zone' ? 'Zone' : 'Trendline'} saved on ${frame.toUpperCase()}.`);
+    state.pendingManualPoint = null;
+  }
+}
+function undoManualDrawing() {
+  const frame = state.pendingManualPoint?.frame ?? state.lastManualFrame;
+  const current = getManualDrawings(frame);
+  if (!current.length) return showDrawingHint(`No ${frame.toUpperCase()} drawings to undo.`);
+  try {
+    writeManualDrawings(localStorage, drawingKey(frame), current.slice(0, -1));
+    refreshManualDrawings();
+    showDrawingHint(`Removed latest ${frame.toUpperCase()} drawing.`);
+  } catch (error) {
+    console.error('Could not update manual chart drawings', error);
+    showDrawingHint('Could not update saved drawings.');
+  }
+}
+function clearManualDrawings() {
+  if (!['ltf', 'htf'].some((frame) => getManualDrawings(frame).length)) {
+    return showDrawingHint('There are no saved drawings for this market and timeframe.');
+  }
+  if (!window.confirm('Clear manual drawings from both charts for this market and timeframe?')) return;
+  try {
+    for (const frame of ['ltf', 'htf']) localStorage.removeItem(drawingKey(frame));
+    state.pendingManualPoint = null;
+    refreshManualDrawings();
+    showDrawingHint('Manual drawings cleared for this market and timeframe.');
+  } catch (error) {
+    console.error('Could not clear manual chart drawings', error);
+    showDrawingHint('Could not clear saved drawings.');
+  }
+}
+function updateManualPriceAlerts(prices) {
+  for (const frame of ['ltf', 'htf']) {
+    const current = prices[frame];
+    const previous = state.manualLastPrices[frame];
+    if (Number.isFinite(current) && Number.isFinite(previous)) {
+      for (const drawing of getManualDrawings(frame)) {
+        if (drawing.type === 'level' && drawing.alert && crossedLevel(previous, current, drawing.price)) {
+          notify(`${market().name} ${frame.toUpperCase()} candle crossed ${fmt(drawing.price)}.`,
+            'LK_FX manual price alert');
+        }
+      }
+    }
+    state.manualLastPrices[frame] = Number.isFinite(current) ? current : null;
+  }
+}
+for (const frame of ['ltf', 'htf']) {
+  charts[frame].chart.subscribeClick((param) => handleManualChartClick(frame, param));
+}
+refreshManualDrawings();
 
 function drawPlan(a) {
   const c = charts.ltf, p = a.plan;
@@ -305,9 +492,10 @@ function drawPlan(a) {
 
 // ---------- Signal panel ----------
 const trendText = (t) => (t === 1 ? '▲ Bullish' : t === -1 ? '▼ Bearish' : '— Unclear');
-function render(a, sourceSignature) {
+function render(a, sourceSignature, prices = {}) {
   state.analysis = a;
   state.drawingSourceSignature = typeof sourceSignature === 'string' ? sourceSignature : '';
+  updateManualPriceAlerts({ ltf: a.price, htf: prices.htf });
   $('price').textContent = fmt(a.price);
   document.title = `${fmt(a.price)} ${market().name} — LK_FX`;
   $('status').textContent = a.status === 'WAIT' && a.side ? `WAIT · ${a.side} setup` : a.status;
@@ -515,19 +703,54 @@ function track(a) {
   state.lastStatus = key;
 }
 
-function notify(text) {
+function notify(text, title = 'LK_FX signal') {
   if (!state.alerts) return;
-  try {
-    const ctx = new AudioContext(), o = ctx.createOscillator(), g = ctx.createGain();
-    o.frequency.value = 880; g.gain.value = 0.08; o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.25);
-    if (Notification.permission === 'granted') new Notification('LK_FX signal', { body: text });
-  } catch { /* alerts are best effort */ }
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (Context) {
+    try {
+      state.audioContext ??= new Context();
+      if (state.audioContext.state === 'suspended') state.audioContext.resume().catch((error) => console.warn('Could not resume alert audio', error));
+      const oscillator = state.audioContext.createOscillator(), gain = state.audioContext.createGain();
+      oscillator.frequency.value = 880; gain.gain.value = 0.08;
+      oscillator.connect(gain).connect(state.audioContext.destination);
+      oscillator.start(); oscillator.stop(state.audioContext.currentTime + 0.25);
+    } catch (error) {
+      console.warn('Could not play signal alert sound', error);
+    }
+  }
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try { new Notification(title, { body: text }); }
+    catch (error) { console.warn('Could not display browser notification', error); }
+  }
+  if (title === 'LK_FX manual price alert' && window.SMCSignals?.notifyManualAlert) {
+    try { window.SMCSignals.notifyManualAlert(title, text); }
+    catch (error) { console.warn('Could not display app price alert', error); }
+  }
+}
+async function enableAlerts() {
+  if (!window.SMCSignals && 'Notification' in window && Notification.permission === 'default') {
+    try { await Notification.requestPermission(); }
+    catch (error) { console.warn('Could not request notification permission', error); }
+  }
+  state.alerts = true;
+  $('alerts').textContent = 'Alerts on';
+  $('alerts').setAttribute('aria-pressed', 'true');
+  $('alerts').title = 'Sound and permitted device notifications for new signals and manual price alerts';
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (Context) {
+    state.audioContext ??= new Context();
+    if (state.audioContext.state === 'suspended') {
+      try { await state.audioContext.resume(); }
+      catch (error) { console.warn('Could not enable alert audio', error); }
+    }
+  }
 }
 
 // ---------- Live stream ----------
 function setLive(text, cls) { $('live').textContent = text; $('live').className = `live ${cls}`; }
 
 function connect() {
+  selectManualTool(null);
   drawingRetry.cancel();
   state.drawingInFlight?.abortController.abort();
   state.drawingInFlight = null;
@@ -535,6 +758,7 @@ function connect() {
   const m = market();
   state.lastStatus = null;
   state.analysis = null;
+  state.manualLastPrices = { ltf: null, htf: null };
   state.drawingSignature = '';
   state.drawingSourceSignature = '';
   state.drawingRequestId++;
@@ -570,7 +794,7 @@ function connect() {
       charts[k].chart.timeScale().setVisibleLogicalRange({ from: d[k].length - (innerWidth < 700 ? 60 : 130), to: d[k].length + (k === 'ltf' ? 24 : 8) });
       charts[k].chart.priceScale('right').applyOptions({ autoScale: true });
     }
-    render(d.analysis, d.drawingSourceSignature);
+    render(d.analysis, d.drawingSourceSignature, { htf: d.htf.at(-1)?.close });
     setLive(d.open ? 'live' : 'closed', d.open ? 'on' : 'off');
   });
   on('tick', (d) => {
@@ -578,7 +802,7 @@ function connect() {
       const last = charts[k].series.data().at(-1)?.time ?? 0;
       d[k].filter((c) => c.time >= last).forEach((c) => charts[k].series.update(c));
     }
-    render(d.analysis, d.drawingSourceSignature);
+    render(d.analysis, d.drawingSourceSignature, { htf: d.htf.at(-1)?.close });
     setLive(d.open ? 'live' : 'closed', d.open ? 'on' : 'off');
   });
   on('problem', () => setLive('feed delayed', 'off'));
@@ -742,12 +966,25 @@ $('strategy').onchange = (e) => {
 };
 $('search').oninput = renderList;
 $('aiBtn').onclick = analyse;
+$('drawLevel').onclick = () => selectManualTool('level');
+$('drawTrend').onclick = () => selectManualTool('trendline');
+$('drawZone').onclick = () => selectManualTool('zone');
+$('undoDrawing').onclick = undoManualDrawing;
+$('clearDrawings').onclick = clearManualDrawings;
 $('aiAuto').checked = load('aiAuto', false);
 $('aiAuto').onchange = (e) => save('aiAuto', e.target.checked);
 $('alerts').onclick = async () => {
-  state.alerts = !state.alerts;
-  if (state.alerts && 'Notification' in window) await Notification.requestPermission().catch(() => {});
-  $('alerts').textContent = state.alerts ? 'Alerts on' : 'Alerts off';
+  if (state.alerts) {
+    state.alerts = false;
+    $('alerts').textContent = 'Alerts off';
+    $('alerts').setAttribute('aria-pressed', 'false');
+    $('alerts').title = 'Sound and browser notification on a new signal';
+  } else {
+    await enableAlerts();
+  }
+};
+$('drawAlert').onchange = async () => {
+  if ($('drawAlert').checked && !state.alerts) await enableAlerts();
 };
 $('watch').onclick = () => {
   state.watch = state.watch.includes(state.id) ? state.watch.filter((i) => i !== state.id) : [...state.watch, state.id].slice(-50);
