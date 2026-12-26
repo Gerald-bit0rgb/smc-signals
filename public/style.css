@@ -539,8 +539,8 @@ dl { border-top-color: #292844; }
 }
 @media (max-width: 1050px) {
   main { grid-template-columns: 220px minmax(0, 1fr); gap: 12px; }
-  .panel { grid-column: 2; }
-  .markets { top: 155px; }
+  .panel { position: static; grid-column: 2; max-height: none; overflow: visible; }
+  .markets { top: 155px; max-height: calc(100vh - 170px); }
 }
 @media (max-width: 700px) {
   header { position: static; grid-template-columns: 1fr; gap: 10px; padding: 12px; }
@@ -557,6 +557,6 @@ dl { border-top-color: #292844; }
   .chart-heading { min-height: 42px; }
   .chartbox.main { height: 58vh; min-height: 380px; max-height: 580px; }
   .chartbox { border-radius: 11px; }
-  .panel { gap: 9px; }
-  .markets { border-radius: 12px; }
+  .panel { position: static; display: flex; width: 100%; gap: 9px; max-height: none; overflow: visible; }
+  .markets { position: static; max-height: 390px; min-height: 330px; border-radius: 12px; }
 }
