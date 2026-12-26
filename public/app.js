@@ -15,8 +15,8 @@ import {
 import { replayMetrics } from './replay-stats.js';
 
 const $ = (id) => document.getElementById(id);
-const TFS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
-const DEFAULT_HTF = { '15m': '4h', '30m': '4h', '1h': '4h', '4h': '1d' };
+const TFS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400, '1w': 604800 };
+const DEFAULT_HTF = { '1m': '15m', '5m': '1h', '15m': '4h', '30m': '4h', '1h': '4h', '4h': '1d', '1d': '1w' };
 const STRATEGIES = { standard: 'Standard', 'htf-zones': 'HTF zones experiment (15m / 4h)' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -49,7 +49,6 @@ if (!load('bestAdded', false)) {
   state.watch = [...new Set(['deriv:OTC_DJI', 'binance:BNBUSDT', 'binance:BTCUSDT', 'binance:SOLUSDT', 'deriv:OTC_GDAXI', ...state.watch])].slice(0, 50);
   save('watch', state.watch); save('bestAdded', true);
 }
-// 1m and 5m are no longer offered: their signals lost heavily after costs.
 if (!DEFAULT_HTF[state.ltf]) { state.ltf = '15m'; state.htf = '4h'; }
 if (!Object.hasOwn(STRATEGIES, state.strategy)
   || (state.strategy === 'htf-zones' && (state.ltf !== '15m' || state.htf !== '4h'))) state.strategy = 'standard';
@@ -991,11 +990,14 @@ function fillHtf() {
 function changeTf() { save('ltf', state.ltf); save('htf', state.htf); connect(); scan(); }
 function updateStrategyControls() {
   const experimental = state.strategy === 'htf-zones';
+  const shortTimeframe = state.ltf === '1m' || state.ltf === '5m';
   $('strategy').value = state.strategy;
   $('ltf').disabled = experimental;
   $('htf').disabled = experimental;
   $('strategyHint').textContent = experimental
     ? 'Research-only: HTF zones only on 15m/4h. Experimental results are limited; MT5 remains on Standard rules.'
+    : shortTimeframe
+      ? 'Caution: 1m/5m signals performed poorly after estimated trading costs in historical tests.'
     : 'Standard deterministic SMC rules are active. AI output cannot change signal decisions or levels.';
 }
 $('palette').replaceChildren(...Object.entries(PALETTES).map(([value, [label]]) => el('option', { value, textContent: label, selected: value === palette })));

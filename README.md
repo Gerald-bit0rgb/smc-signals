@@ -16,6 +16,7 @@ Open `http://localhost:8080`.
 
 ## Chart tools and alerts
 
+- Entry charts support 1m, 5m, 15m, 30m, 1h, 4h, and daily. Daily charts use an aggregated weekly context chart. Historical testing found 1m and 5m signals performed poorly after estimated trading costs.
 - Use the vertical tool rail beside either chart to select **Level**, **Trendline**, or **Zone**, then click one or two points on that chart. The rails are available on both charts; drawings are saved locally by market and timeframe, and **Undo** applies to that chart.
 - Click the magnet icon to cycle **Off**, **Weak**, and **Strong**. Weak snaps within 12 screen pixels of a candle's open, high, low, or close; Strong always snaps to the nearest of those prices. Off preserves the exact clicked price.
 - Toggle the bell on either chart rail before placing a horizontal level to enable price-cross alerts. The website can play a sound/show browser notifications; in the Android app, manual-level alerts can show a native notification while the chart is open.
