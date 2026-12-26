@@ -29,8 +29,10 @@ const state = {
   drawingAI: false, drawingSignature: '', drawingSourceSignature: '', drawingRequestId: 0,
   drawingInFlight: null,
   manualTool: null, pendingManualPoint: null, lastManualFrame: 'ltf', manualLastPrices: { ltf: null, htf: null },
+  magnetMode: load('magnetMode', 'off'), drawAlert: false,
   audioContext: null,
 };
+if (!['off', 'weak', 'strong'].includes(state.magnetMode)) state.magnetMode = 'off';
 window.smcSignalState = () => state.markets.length
   ? [[...new Set([state.id, ...state.watch])].slice(0, 51).join(), state.ltf, state.htf, state.strategy]
   : null;
@@ -349,14 +351,43 @@ function refreshManualDrawings() {
   for (const frame of ['ltf', 'htf']) charts[frame].overlay.setManualDrawings(getManualDrawings(frame));
 }
 function showDrawingHint(message) { $('drawHint').textContent = message; }
+function updateMagnetControls() {
+  for (const button of document.querySelectorAll('[data-magnet-button]')) {
+    const label = state.magnetMode[0].toUpperCase() + state.magnetMode.slice(1);
+    button.dataset.magnetMode = state.magnetMode;
+    button.setAttribute('aria-label', `Magnet: ${label}`);
+    button.setAttribute('aria-pressed', String(state.magnetMode !== 'off'));
+    button.title = `Magnet: ${label}. Click to cycle Off, Weak, Strong`;
+    button.querySelector('[data-magnet-label]').textContent = state.magnetMode.toUpperCase();
+  }
+}
+function cycleMagnetMode() {
+  const modes = ['off', 'weak', 'strong'];
+  state.magnetMode = modes[(modes.indexOf(state.magnetMode) + 1) % modes.length];
+  save('magnetMode', state.magnetMode);
+  updateMagnetControls();
+  const description = {
+    off: 'Magnet off. Drawings use the exact clicked price.',
+    weak: 'Weak magnet on. Snaps to candle prices within 12 pixels.',
+    strong: 'Strong magnet on. Snaps to the nearest candle price.',
+  };
+  showDrawingHint(description[state.magnetMode]);
+}
+function updateDrawAlertControls() {
+  for (const button of document.querySelectorAll('[data-draw-alert]')) {
+    button.setAttribute('aria-pressed', String(state.drawAlert));
+    button.setAttribute('aria-label', `Price-cross alerts ${state.drawAlert ? 'on' : 'off'}`);
+    button.title = `Alert on price cross: ${state.drawAlert ? 'On' : 'Off'}`;
+  }
+}
 function selectManualTool(tool) {
   state.manualTool = state.manualTool === tool ? null : tool;
   state.pendingManualPoint = null;
   for (const frame of ['ltf', 'htf']) charts[frame].container.style.cursor = state.manualTool ? 'crosshair' : '';
-  for (const [id, type] of [['drawLevel', 'level'], ['drawTrend', 'trendline'], ['drawZone', 'zone']]) {
-    const active = state.manualTool === type;
-    $(id).classList.toggle('active', active);
-    $(id).setAttribute('aria-pressed', String(active));
+  for (const button of document.querySelectorAll('[data-draw-tool]')) {
+    const active = state.manualTool === button.dataset.drawTool;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
   }
   const instructions = {
     level: 'Click a chart to place a horizontal level.',
@@ -404,16 +435,16 @@ function handleManualChartClick(frame, param) {
   const snapped = snapManualPrice(
     price, param.point.y, candle,
     (candidate) => charts[frame].series.priceToCoordinate(candidate),
-    $('magnetMode').value,
+    state.magnetMode,
   );
   price = snapped.price;
   const snapLabel = snapped.point ? ` · magnet ${snapped.point}` : '';
 
   if (state.manualTool === 'level') {
     const saved = persistManualDrawing({
-      id: newDrawingId(), frame, type: 'level', time, price, alert: $('drawAlert').checked,
+      id: newDrawingId(), frame, type: 'level', time, price, alert: state.drawAlert,
     });
-    if (saved) showDrawingHint($('drawAlert').checked
+    if (saved) showDrawingHint(state.drawAlert
         ? `Alert level saved at ${fmt(price)}${snapLabel}. It triggers when live price crosses it.`
       : `Horizontal level saved at ${fmt(price)}${snapLabel}.`);
     return;
@@ -434,8 +465,7 @@ function handleManualChartClick(frame, param) {
     state.pendingManualPoint = null;
   }
 }
-function undoManualDrawing() {
-  const frame = state.pendingManualPoint?.frame ?? state.lastManualFrame;
+function undoManualDrawing(frame = state.pendingManualPoint?.frame ?? state.lastManualFrame) {
   const current = getManualDrawings(frame);
   if (!current.length) return showDrawingHint(`No ${frame.toUpperCase()} drawings to undo.`);
   try {
@@ -976,11 +1006,28 @@ $('strategy').onchange = (e) => {
 };
 $('search').oninput = renderList;
 $('aiBtn').onclick = analyse;
-$('drawLevel').onclick = () => selectManualTool('level');
-$('drawTrend').onclick = () => selectManualTool('trendline');
-$('drawZone').onclick = () => selectManualTool('zone');
-$('undoDrawing').onclick = undoManualDrawing;
-$('clearDrawings').onclick = clearManualDrawings;
+for (const button of document.querySelectorAll('[data-draw-tool]')) {
+  button.onclick = () => selectManualTool(button.dataset.drawTool);
+}
+for (const button of document.querySelectorAll('[data-draw-action="undo"]')) {
+  button.onclick = () => undoManualDrawing(button.dataset.frame);
+}
+for (const button of document.querySelectorAll('[data-draw-action="clear"]')) {
+  button.onclick = clearManualDrawings;
+}
+for (const button of document.querySelectorAll('[data-magnet-button]')) {
+  button.onclick = cycleMagnetMode;
+}
+for (const button of document.querySelectorAll('[data-draw-alert]')) {
+  button.onclick = async () => {
+    state.drawAlert = !state.drawAlert;
+    updateDrawAlertControls();
+    showDrawingHint(`Price-cross alerts ${state.drawAlert ? 'enabled' : 'disabled'} for new horizontal levels.`);
+    if (state.drawAlert && !state.alerts) await enableAlerts();
+  };
+}
+updateMagnetControls();
+updateDrawAlertControls();
 $('aiAuto').checked = load('aiAuto', false);
 $('aiAuto').onchange = (e) => save('aiAuto', e.target.checked);
 $('alerts').onclick = async () => {
@@ -992,9 +1039,6 @@ $('alerts').onclick = async () => {
   } else {
     await enableAlerts();
   }
-};
-$('drawAlert').onchange = async () => {
-  if ($('drawAlert').checked && !state.alerts) await enableAlerts();
 };
 $('watch').onclick = () => {
   state.watch = state.watch.includes(state.id) ? state.watch.filter((i) => i !== state.id) : [...state.watch, state.id].slice(-50);
