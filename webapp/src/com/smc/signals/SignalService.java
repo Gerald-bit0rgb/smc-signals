@@ -4,14 +4,17 @@ import android.app.*;
 import android.content.*;
 import android.net.Uri;
 import android.os.*;
+import android.util.Log;
 import java.io.*;
 import java.net.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import javax.net.ssl.SSLException;
 import org.json.*;
 
 /** Asks the server about the watchlist every minute, also while the app is closed. */
 public class SignalService extends Service {
+    private static final String TAG = "SMCSignals";
     private static final long EVERY_MS = 60 * 1000;
     private static final String STOP = "com.smc.signals.STOP";
     private volatile Thread worker;
@@ -65,8 +68,25 @@ public class SignalService extends Service {
             String text;
             try {
                 text = check();
+            } catch (UnknownHostException e) {
+                Log.e(TAG, "Could not resolve signal server host", e);
+                text = "DNS lookup failed. Check MTN connection or Private DNS.";
+            } catch (SSLException e) {
+                Log.e(TAG, "TLS connection to signal server failed", e);
+                text = "Secure connection failed. Check device date/time or network.";
+            } catch (SocketTimeoutException e) {
+                Log.e(TAG, "Timed out contacting signal server", e);
+                text = "Server connection timed out. Check connection and retry.";
+            } catch (JSONException e) {
+                Log.e(TAG, "Signal server returned invalid JSON", e);
+                text = "Server returned an invalid response.";
+            } catch (IOException e) {
+                Log.e(TAG, "Signal server request failed", e);
+                text = e.getMessage() != null && e.getMessage().startsWith("HTTP ")
+                        ? e.getMessage() : "Network request failed. Check connection and retry.";
             } catch (Exception e) {
-                text = "Cannot reach the server. Is 1.1.1.1 on?";
+                Log.e(TAG, "Unexpected signal check failure", e);
+                text = "Signal check failed. Reopen the app and retry.";
             }
             if (worker != me) return;
             String time = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
@@ -88,8 +108,12 @@ public class SignalService extends Service {
         c.setConnectTimeout(90000); // a sleeping server can take a minute to wake
         c.setReadTimeout(90000);
         StringBuilder body = new StringBuilder();
-        try (BufferedReader in = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
-            for (String line; (line = in.readLine()) != null; ) body.append(line);
+        try {
+            int status = c.getResponseCode();
+            if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+            try (BufferedReader in = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
+                for (String line; (line = in.readLine()) != null; ) body.append(line);
+            }
         } finally {
             c.disconnect();
         }

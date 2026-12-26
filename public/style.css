@@ -195,28 +195,10 @@ kbd { min-width: 17px; padding: 1px 4px; border: 1px solid var(--line); border-r
 .legend-line { display: inline-block; width: 13px; border-top: 2px solid var(--blue); }
 .legend-line.trade { border-color: var(--gold); }
 .legend-box { width: 11px; height: 9px; border: 1px solid #35c49a88; background: #35c49a20; }
-.drawing-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  min-height: 36px;
-  padding: 5px 7px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #101820;
-}
-.toolbar-label { padding: 0 4px; color: var(--muted); font-size: 8px; font-weight: 750; letter-spacing: .11em; }
-.tool-button { padding: 5px 7px; border-color: transparent; background: transparent; color: #aab8c2; font-size: 9px; }
-.tool-button:hover { background: var(--panel-hover); color: var(--text); }
-.tool-button.active { border-color: #72a7d844; background: #72a7d81c; color: #a9cbea; }
-.tool-button.clear { color: #d5989b; }
-.draw-alert { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; color: var(--muted); font-size: 9px; white-space: nowrap; }
-.draw-alert input { accent-color: var(--gold); }
-.toolbar-spacer { flex: 1; }
-.drawing-hint { flex-basis: 100%; min-height: 12px; padding: 1px 4px; color: var(--muted); font-size: 8px; }
+.drawing-hint { min-height: 13px; padding: 0 3px; color: var(--muted); font-size: 9px; }
 .chartbox {
   position: relative;
+  display: flex;
   height: clamp(320px, 38vh, 430px);
   overflow: hidden;
   border: 1px solid var(--line);
@@ -225,6 +207,41 @@ kbd { min-width: 17px; padding: 1px 4px; border: 1px solid var(--line); border-r
   box-shadow: var(--shadow);
 }
 .chartbox.main { height: clamp(470px, 64vh, 760px); }
+.drawing-toolbar {
+  z-index: 6;
+  display: flex;
+  flex: 0 0 42px;
+  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 4px;
+  border-right: 1px solid #263541;
+  background: linear-gradient(180deg, #121b24, #0d151c);
+}
+.side-tool-button {
+  position: relative;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #9eacb8;
+  transition: color .15s ease, background .15s ease, border-color .15s ease;
+}
+.side-tool-button:hover { border-color: #344653; background: #1b2935; color: var(--text); }
+.side-tool-button.active { border-color: #72a7d866; background: #72a7d822; color: #a9cbea; }
+.side-tool-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.side-tool-button.magnet-tool[data-magnet-mode="weak"] { color: var(--gold); }
+.side-tool-button.magnet-tool[data-magnet-mode="strong"] { border-color: #d8ad6266; background: #d8ad6220; color: #f0c976; }
+.side-tool-button.alert-tool[aria-pressed="true"] { border-color: #35c49a66; background: #35c49a1c; color: var(--up); }
+.side-tool-button.clear-tool:hover { border-color: #f0717866; background: #f0717818; color: #f09499; }
+.side-tool-button small { position: absolute; right: 1px; bottom: 0; left: 1px; color: currentColor; font-size: 6px; font-weight: 800; letter-spacing: .04em; line-height: 8px; text-align: center; }
+.side-tool-button.magnet-tool svg { transform: translateY(-2px); }
+.tool-separator { width: 22px; height: 1px; flex: none; margin: 2px 0; background: #344653; }
+.chart-canvas { position: relative; flex: 1; min-width: 0; min-height: 0; }
 .chart { position: absolute; inset: 0; }
 .tag {
   position: absolute;
@@ -354,8 +371,8 @@ dd { text-align: right; font-weight: 650; white-space: pre; }
   .chart-legend { justify-content: flex-start; gap: 9px; }
   .chartbox.main { height: 58vh; min-height: 380px; max-height: 580px; }
   .chartbox { height: 39vh; min-height: 275px; }
-  .drawing-toolbar { gap: 3px; }
-  .drawing-hint { order: 10; }
+  .drawing-toolbar { flex-basis: 38px; gap: 3px; padding: 5px 3px; }
+  .side-tool-button { width: 30px; height: 30px; }
   .panel { order: 2; display: flex; width: 100%; gap: 9px; }
   .markets { position: static; order: 3; width: 100%; max-height: 390px; min-height: 330px; }
   .card { padding: 12px; }

@@ -6,6 +6,7 @@ import {
   isManualDrawingValid,
   MAX_MANUAL_DRAWINGS,
   readManualDrawings,
+  snapManualPrice,
   writeManualDrawings,
 } from '../public/manual-drawings.js';
 
@@ -60,4 +61,18 @@ test('detects a close crossing a manual alert level once per direction change', 
   assert.equal(crossedLevel(10, 11, 10), false);
   assert.equal(crossedLevel(9, 9.5, 10), false);
   assert.equal(crossedLevel(9, Number.NaN, 10), false);
+});
+
+test('weak magnet snaps only within the cursor threshold', () => {
+  const candle = { open: 10, high: 12, low: 8, close: 11 };
+  const priceToY = (price) => 100 - price * 10;
+  assert.deepEqual(snapManualPrice(11.8, -19, candle, priceToY, 'weak'), { price: 12, point: 'high' });
+  assert.deepEqual(snapManualPrice(11.8, -100, candle, priceToY, 'weak'), { price: 11.8, point: null });
+});
+
+test('strong magnet always snaps to nearest OHLC while off keeps the click price', () => {
+  const candle = { open: 10, high: 12, low: 8, close: 11 };
+  const priceToY = (price) => 100 - price * 10;
+  assert.deepEqual(snapManualPrice(9, 1, candle, priceToY, 'strong'), { price: 10, point: 'open' });
+  assert.deepEqual(snapManualPrice(9, 1, candle, priceToY, 'off'), { price: 9, point: null });
 });

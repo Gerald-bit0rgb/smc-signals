@@ -63,19 +63,35 @@
           <span><i class="legend-line trade"></i>Trade plan</span>
         </div>
       </div>
-      <div class="drawing-toolbar" role="toolbar" aria-label="Manual chart drawing tools">
-        <span class="toolbar-label">DRAW</span>
-        <button id="drawLevel" class="tool-button" aria-pressed="false">Level</button>
-        <button id="drawTrend" class="tool-button" aria-pressed="false">Trendline</button>
-        <button id="drawZone" class="tool-button" aria-pressed="false">Zone</button>
-        <label class="draw-alert"><input id="drawAlert" type="checkbox"> Alert on price cross</label>
-        <span class="toolbar-spacer"></span>
-        <button id="undoDrawing" class="tool-button" title="Remove the latest drawing from this chart">Undo</button>
-        <button id="clearDrawings" class="tool-button clear" title="Remove drawings from this market and timeframe">Clear</button>
-        <span id="drawHint" class="drawing-hint" role="status">Choose a tool, then click a chart.</span>
+      <p id="drawHint" class="drawing-hint" role="status">Choose a drawing tool, then click a chart.</p>
+      <div class="chartbox main">
+        <div class="drawing-toolbar" role="toolbar" aria-orientation="vertical" aria-label="Entry chart drawing tools" data-frame="ltf">
+          <button class="side-tool-button" type="button" data-draw-tool="level" aria-label="Horizontal level" title="Horizontal level"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/></svg></button>
+          <button class="side-tool-button" type="button" data-draw-tool="trendline" aria-label="Trendline" title="Trendline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 18 6-6 4 3 6-9"/><circle cx="4" cy="18" r="1"/><circle cx="20" cy="6" r="1"/></svg></button>
+          <button class="side-tool-button" type="button" data-draw-tool="zone" aria-label="Rectangle zone" title="Rectangle zone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="6" width="14" height="12" rx="1"/><path d="M9 6v12M15 6v12"/></svg></button>
+          <span class="tool-separator"></span>
+          <button class="side-tool-button magnet-tool" type="button" data-magnet-button aria-label="Magnet: Off" title="Magnet: Off. Click to cycle Off, Weak, Strong"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v8a5 5 0 0 0 10 0V4h-4v8a1 1 0 0 1-2 0V4z"/><path d="M7 8h4m6 0h-4"/></svg><small data-magnet-label>OFF</small></button>
+          <button class="side-tool-button alert-tool" type="button" data-draw-alert aria-pressed="false" aria-label="Price-cross alerts off" title="Toggle alert on price cross"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></button>
+          <span class="tool-separator"></span>
+          <button class="side-tool-button" type="button" data-draw-action="undo" data-frame="ltf" aria-label="Undo entry chart drawing" title="Undo drawing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 0 14h-2"/></svg></button>
+          <button class="side-tool-button clear-tool" type="button" data-draw-action="clear" aria-label="Clear drawings from both charts" title="Clear drawings from both charts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button>
+        </div>
+        <div class="chart-canvas"><div class="tag"><span id="ltfTag"></span><span>ENTRY FRAME</span></div><div id="ltfChart" class="chart"></div></div>
       </div>
-      <div class="chartbox main"><div class="tag"><span id="ltfTag"></span><span>ENTRY FRAME</span></div><div id="ltfChart" class="chart"></div></div>
-      <div class="chartbox"><div class="tag"><span id="htfTag"></span><span>CONTEXT FRAME</span></div><div id="htfChart" class="chart"></div></div>
+      <div class="chartbox">
+        <div class="drawing-toolbar" role="toolbar" aria-orientation="vertical" aria-label="Context chart drawing tools" data-frame="htf">
+          <button class="side-tool-button" type="button" data-draw-tool="level" aria-label="Horizontal level" title="Horizontal level"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/></svg></button>
+          <button class="side-tool-button" type="button" data-draw-tool="trendline" aria-label="Trendline" title="Trendline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 18 6-6 4 3 6-9"/><circle cx="4" cy="18" r="1"/><circle cx="20" cy="6" r="1"/></svg></button>
+          <button class="side-tool-button" type="button" data-draw-tool="zone" aria-label="Rectangle zone" title="Rectangle zone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="6" width="14" height="12" rx="1"/><path d="M9 6v12M15 6v12"/></svg></button>
+          <span class="tool-separator"></span>
+          <button class="side-tool-button magnet-tool" type="button" data-magnet-button aria-label="Magnet: Off" title="Magnet: Off. Click to cycle Off, Weak, Strong"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v8a5 5 0 0 0 10 0V4h-4v8a1 1 0 0 1-2 0V4z"/><path d="M7 8h4m6 0h-4"/></svg><small data-magnet-label>OFF</small></button>
+          <button class="side-tool-button alert-tool" type="button" data-draw-alert aria-pressed="false" aria-label="Price-cross alerts off" title="Toggle alert on price cross"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></button>
+          <span class="tool-separator"></span>
+          <button class="side-tool-button" type="button" data-draw-action="undo" data-frame="htf" aria-label="Undo context chart drawing" title="Undo drawing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 0 14h-2"/></svg></button>
+          <button class="side-tool-button clear-tool" type="button" data-draw-action="clear" aria-label="Clear drawings from both charts" title="Clear drawings from both charts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button>
+        </div>
+        <div class="chart-canvas"><div class="tag"><span id="htfTag"></span><span>CONTEXT FRAME</span></div><div id="htfChart" class="chart"></div></div>
+      </div>
       <p class="chart-footnote">Structure and levels are generated by the deterministic engine. Charts are for analysis, not execution.</p>
     </section>
 
