@@ -24,4 +24,12 @@ jobs:
       - name: Publish download
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "apk-${{ github.run_number }}" webapp/SMCSignals.apk --title "SMC Signals 1.${{ github.run_number }}" --notes "Android app" --latest
+        run: |
+          tag="apk-${{ github.run_number }}"
+          title="SMC Signals 1.${{ github.run_number }}"
+          if gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            gh release upload "$tag" webapp/SMCSignals.apk --clobber
+          else
+            gh release create "$tag" webapp/SMCSignals.apk --title "$title" --notes "Android app" --latest
+          fi
+        shell: bash
