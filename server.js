@@ -14,6 +14,7 @@ const STATIC = {
   '/': ['public/index.html', 'text/html; charset=utf-8'],
   '/app.js': ['public/app.js', 'text/javascript'],
   '/drawing-sync.js': ['public/drawing-sync.js', 'text/javascript'],
+  '/manual-drawings.js': ['public/manual-drawings.js', 'text/javascript'],
   '/style.css': ['public/style.css', 'text/css'],
   '/art.jpg': ['public/art.jpg', 'image/jpeg'],
   '/logo.png': ['public/logo.png', 'image/png'],

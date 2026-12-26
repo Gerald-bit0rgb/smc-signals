@@ -1,6 +1,6 @@
 package com.smc.signals;
 
-import android.app.Activity;
+import android.app.*;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
     /** Hands the page's pairs and time frames to the background check. */
     private final Runnable sync = new Runnable() {
         @Override public void run() {
-            web.evaluateJavascript("state.markets.length ? [[...new Set([state.id, ...state.watch])].slice(0, 51).join(), state.ltf, state.htf] : null",
+            web.evaluateJavascript("window.smcSignalState ? window.smcSignalState() : null",
                     MainActivity.this::remember);
             handler.postDelayed(this, 2000);
         }
@@ -33,7 +33,18 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true); // the watchlist and settings are saved here
         s.setMediaPlaybackRequiresUserGesture(false); // the alert beep
-        web.setWebChromeClient(new WebChromeClient());
+        web.addJavascriptInterface(new ManualAlertBridge(), "SMCSignals");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage(message)
+                        .setPositiveButton("Clear", (dialog, which) -> result.confirm())
+                        .setNegativeButton("Cancel", (dialog, which) -> result.cancel())
+                        .setOnCancelListener(dialog -> result.cancel())
+                        .show();
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 return packaged(r.getUrl());
@@ -59,8 +70,33 @@ public class MainActivity extends Activity {
             JSONArray a = new JSONArray(json);
             SignalService.prefs(this).edit()
                     .putString("ids", a.getString(0)).putString("ltf", a.getString(1)).putString("htf", a.getString(2))
+                    .putString("strategy", a.optString(3, "standard"))
                     .apply();
         } catch (JSONException notLoadedYet) { }
+    }
+
+    private final class ManualAlertBridge {
+        @JavascriptInterface public void notifyManualAlert(String title, String text) {
+            if (title == null || text == null || title.length() > 60 || text.length() > 200) return;
+            runOnUiThread(() -> {
+                Uri current = Uri.parse(web.getUrl() == null ? "" : web.getUrl());
+                if (!"https".equals(current.getScheme()) || !Uri.parse(SITE).getHost().equals(current.getHost())) return;
+                NotificationManager manager = getSystemService(NotificationManager.class);
+                manager.createNotificationChannel(new NotificationChannel(
+                        "signals", "New signals", NotificationManager.IMPORTANCE_HIGH));
+                Intent open = new Intent(MainActivity.this, MainActivity.class);
+                PendingIntent content = PendingIntent.getActivity(MainActivity.this, 3, open,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                Notification notification = new Notification.Builder(MainActivity.this, "signals")
+                        .setSmallIcon(R.drawable.bell)
+                        .setContentTitle(title)
+                        .setContentText(text)
+                        .setContentIntent(content)
+                        .setAutoCancel(true)
+                        .build();
+                manager.notify((int) (System.currentTimeMillis() & 0x7fffffff), notification);
+            });
+        }
     }
 
     @Override protected void onResume() {
@@ -84,6 +120,8 @@ public class MainActivity extends Activity {
             case "/": file = "index.html"; type = "text/html"; break;
             case "/mt5": file = "mt5.html"; type = "text/html"; break;
             case "/app.js": file = "app.js"; type = "text/javascript"; break;
+            case "/drawing-sync.js": file = "drawing-sync.js"; type = "text/javascript"; break;
+            case "/manual-drawings.js": file = "manual-drawings.js"; type = "text/javascript"; break;
             case "/chart.js": file = "chart.js"; type = "text/javascript"; break;
             case "/art.jpg": file = "art.jpg"; type = "image/jpeg"; break;
             case "/logo.png": file = "logo.png"; type = "image/png"; break;
