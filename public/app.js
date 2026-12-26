@@ -7,12 +7,14 @@ import {
 const $ = (id) => document.getElementById(id);
 const TFS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
 const DEFAULT_HTF = { '15m': '4h', '30m': '4h', '1h': '4h', '4h': '1d' };
+const STRATEGIES = { standard: 'Standard', 'htf-zones': 'HTF zones experiment (15m / 4h)' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 const state = {
   markets: [], id: load('id', 'binance:BTCUSDT'), ltf: load('ltf', '15m'), htf: load('htf', '4h'),
+  strategy: load('strategy', 'standard'),
   category: 'all', source: 'all', watch: load('watch', ['binance:BTCUSDT', 'binance:ETHUSDT', 'deriv:frxEURUSD', 'deriv:frxXAUUSD', 'deriv:OTC_NDX']),
   alerts: false, lastStatus: null, es: null, data: null,
   drawingAI: false, drawingSignature: '', drawingSourceSignature: '', drawingRequestId: 0,
@@ -30,6 +32,8 @@ if (!load('bestAdded', false)) {
 }
 // 1m and 5m are no longer offered: their signals lost heavily after costs.
 if (!DEFAULT_HTF[state.ltf]) { state.ltf = '15m'; state.htf = '4h'; }
+if (!Object.hasOwn(STRATEGIES, state.strategy)
+  || (state.strategy === 'htf-zones' && (state.ltf !== '15m' || state.htf !== '4h'))) state.strategy = 'standard';
 const market = () => state.markets.find((m) => m.id === state.id);
 const fmt = (v) => v.toLocaleString('en-US', { minimumFractionDigits: market().decimals, maximumFractionDigits: market().decimals });
 
@@ -282,7 +286,7 @@ charts.htf.overlay.frame = 'htf';
 
 function drawPlan(a) {
   const c = charts.ltf, p = a.plan;
-  const key = p ? `${state.id}|${state.ltf}|${state.htf}|${p.id}|${p.entry}|${p.filledAt}` : '';
+  const key = p ? `${state.id}|${state.ltf}|${state.htf}|${state.strategy}|${p.id}|${p.entry}|${p.filledAt}` : '';
   c.overlay.setPlan(p);
   if (key === c.planKey) return;
   c.planKey = key;
@@ -387,7 +391,10 @@ async function updateDrawingIntelligence(analysis) {
   state.drawingInFlight = request;
   for (const chart of Object.values(charts)) chart.overlay.setAIDrawings([]);
   try {
-    const response = await fetch(`/api/drawings?${query({ sourceSignature })}`, {
+    const drawingQuery = new URLSearchParams({
+      id: state.id, ltf: state.ltf, htf: state.htf, sourceSignature,
+    });
+    const response = await fetch(`/api/drawings?${drawingQuery}`, {
       method: 'POST',
       signal: abortController.signal,
     });
@@ -468,7 +475,7 @@ function track(a) {
   const key = signal ? a.status : null;
   if (key && key !== state.lastStatus) {
     const logged = load('logged', {});
-    const id = `${state.id}|${state.ltf}|${a.status}`;
+    const id = `${state.id}|${state.ltf}|${state.htf}|${state.strategy}|${a.status}`;
     // One entry per setup.
     if (logged[id] !== a.plan.id) {
       logged[id] = a.plan.id; save('logged', logged);
@@ -516,7 +523,7 @@ function connect() {
   $('htfMajor').textContent = ''; $('ltfMajor').textContent = '';
   $('status').textContent = 'Loading…'; $('note').textContent = ''; $('record').replaceChildren(); $('filters').replaceChildren(); $('plan').replaceChildren(); $('factors').replaceChildren();
   $('meter').style.width = '0'; $('score').textContent = '0 / 100'; $('signalCard').dataset.kind = 'wait';
-  $('aiText').textContent = state.ai ? 'Press Analyse for a written read of both time frames.'
+  $('aiText').textContent = state.ai ? "Press Analyse for commentary on the engine's structure and conditions."
     : 'AI is not connected yet. Add GEMINI_ANALYSIS_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
   $('aiText').className = state.ai ? 'aitext muted' : 'aitext warn';
   $('aiBtn').disabled = false;
@@ -560,22 +567,38 @@ function connect() {
     }
   };
 }
-const query = (extra = {}) => new URLSearchParams({ id: state.id, ltf: state.ltf, htf: state.htf, ...extra });
+const query = (extra = {}) => new URLSearchParams({
+  id: state.id, ltf: state.ltf, htf: state.htf, strategy: state.strategy, ...extra,
+});
 
 // ---------- AI ----------
 async function analyse() {
-  const es = state.es, box = $('aiText');
+  const es = state.es, box = $('aiText'), source = state.analysis;
+  if (!es || !source) {
+    box.className = 'aitext muted'; box.textContent = 'Waiting for the deterministic engine snapshot.';
+    return;
+  }
+  const requested = { candleTime: source.candleTime, strategy: state.strategy };
   $('aiBtn').disabled = true;
   box.className = 'aitext thinking'; box.textContent = 'Reading structure on both time frames…';
   try {
-    const res = await fetch(`/api/ai?${query()}`, { method: 'POST' });
+    const res = await fetch(`/api/ai?${query({ candleTime: requested.candleTime })}`, { method: 'POST' });
     const d = await res.json();
     if (state.es !== es) return;
     if (!res.ok) throw new Error(d.error);
+    if (state.analysis?.candleTime !== requested.candleTime
+      || state.strategy !== requested.strategy
+      || d.candleTime !== requested.candleTime
+      || d.strategy !== requested.strategy) {
+      box.className = 'aitext muted';
+      box.textContent = 'The chart source changed while commentary was generated. Analyse the current snapshot again.';
+      $('aiBtn').disabled = false;
+      return;
+    }
     box.className = 'aitext';
     box.replaceChildren(...d.text.replace(/[*#]/g, '').split('\n').filter((l) => l.trim()).map((l) =>
       el(/^[A-Z][A-Z ]{3,}:?$/.test(l.trim()) ? 'h4' : 'p', { textContent: l.trim() })),
-      el('small', { className: 'muted', textContent: `${d.provider} · ${new Date(d.at).toLocaleTimeString()}` }));
+      el('small', { className: 'muted', textContent: `${d.provider} commentary · source ${new Date(d.candleTime * 1000).toLocaleString()}` }));
   } catch (e) {
     if (state.es !== es) return;
     box.className = 'aitext warn'; box.textContent = e.message;
@@ -639,6 +662,15 @@ function fillHtf() {
   $('htf').replaceChildren(...options.map((t) => el('option', { textContent: t, selected: t === state.htf })));
 }
 function changeTf() { save('ltf', state.ltf); save('htf', state.htf); connect(); scan(); }
+function updateStrategyControls() {
+  const experimental = state.strategy === 'htf-zones';
+  $('strategy').value = state.strategy;
+  $('ltf').disabled = experimental;
+  $('htf').disabled = experimental;
+  $('strategyHint').textContent = experimental
+    ? 'Research-only: HTF zones only on 15m/4h. Experimental results are limited; MT5 remains on Standard rules.'
+    : 'Standard deterministic SMC rules are active. AI output cannot change signal decisions or levels.';
+}
 $('palette').replaceChildren(...Object.entries(PALETTES).map(([value, [label]]) => el('option', { value, textContent: label, selected: value === palette })));
 $('palette').onchange = (e) => {
   usePalette(e.target.value); save('palette', palette);
@@ -649,6 +681,17 @@ $('palette').onchange = (e) => {
 $('ltf').value = state.ltf;
 $('ltf').onchange = (e) => { state.ltf = e.target.value; state.htf = DEFAULT_HTF[state.ltf]; fillHtf(); changeTf(); };
 $('htf').onchange = (e) => { state.htf = e.target.value; changeTf(); };
+$('strategy').onchange = (e) => {
+  state.strategy = e.target.value;
+  if (state.strategy === 'htf-zones') {
+    state.ltf = '15m'; state.htf = '4h';
+    $('ltf').value = state.ltf;
+    fillHtf();
+  }
+  save('strategy', state.strategy);
+  updateStrategyControls();
+  connect(); scan();
+};
 $('search').oninput = renderList;
 $('aiBtn').onclick = analyse;
 $('aiAuto').checked = load('aiAuto', false);
@@ -685,6 +728,7 @@ async function start() {
   }
   if (!market()) state.id = state.markets[0].id;
   fillHtf();
+  updateStrategyControls();
   renderTabs($('tabs'), [['all', 'All'], ['forex', 'Forex'], ['indices', 'Indices'], ['crypto', 'Crypto'], ['metals', 'Metals'], ['synthetics', 'Synthetics']], 'category');
   renderTabs($('sources'), [['all', 'Both sources'], ['binance', 'Binance'], ['deriv', 'Deriv']], 'source');
   renderList(); connect(); scan();

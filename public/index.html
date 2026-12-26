@@ -26,12 +26,19 @@
       <label>Higher
         <select id="htf"></select>
       </label>
+      <label>Strategy
+        <select id="strategy">
+          <option value="standard">Standard</option>
+          <option value="htf-zones">HTF zones experiment · 15m/4h</option>
+        </select>
+      </label>
       <label>Colours
         <select id="palette"></select>
       </label>
       <button id="alerts" class="ghost" title="Sound and browser notification on a new signal">Alerts off</button>
       <a href="/mt5" class="muted" target="_blank">Auto-trade on MT5</a>
     </div>
+    <div id="strategyHint" class="muted strategy-hint" role="status"></div>
     <div id="filters" class="filters"></div>
   </header>
 
@@ -72,9 +79,11 @@
       </div>
 
       <div class="card ai">
-        <div class="row"><h3>✦ AI analysis</h3><button id="aiBtn">Analyse</button></div>
+        <div class="row"><h3>✦ AI commentary</h3><button id="aiBtn">Analyse</button></div>
+        <p class="muted ai-boundary">The deterministic SMC engine owns signal status and all trade levels. AI text is commentary only.</p>
+        <p class="muted ai-boundary">Chart AI can select engine-generated drawings; it cannot add or change their prices. MT5 continues to use Standard rules.</p>
         <label class="auto"><input type="checkbox" id="aiAuto"> Analyse automatically on new signals</label>
-        <div id="aiText" class="aitext muted">Press Analyse for a written read of both time frames.</div>
+        <div id="aiText" class="aitext muted">Press Analyse for commentary on the engine's structure and conditions.</div>
       </div>
 
       <div class="card">

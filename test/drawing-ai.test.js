@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { aiProvider } from '../lib/ai.js';
+import { aiProvider, commentaryCacheKey, validateCommentary } from '../lib/ai.js';
 import {
   buildDrawingCandidates,
   createDrawingAI,
@@ -333,7 +333,7 @@ test('drawing API maps selected IDs back to the original candidate data', async 
     isAvailable: () => true,
     generate: async ({ candidates }) => [{
       id: candidates[0].id,
-      label: 'Engine high',
+      label: 'BUY at 9999',
       confidence: 0.9,
     }],
   });
@@ -345,7 +345,7 @@ test('drawing API maps selected IDs back to the original candidate data', async 
   assert.equal(result.body.candleTime, endpointSource.candleTime);
   assert.equal(result.body.sourceSignature, endpointSource.sourceSignature);
   assert.equal(result.body.drawings[0].price, 10);
-  assert.equal(result.body.drawings[0].aiLabel, 'Engine high');
+  assert.equal(result.body.drawings[0].aiLabel, 'HH');
   assert.equal(result.body.drawings[0].aiConfidence, 0.9);
   assert.equal(Object.hasOwn(result.body.drawings[0], 'entry'), false);
 });
@@ -405,6 +405,47 @@ test('drawing API rejects malformed query parameters', async () => {
   assert.equal((await handler(new URLSearchParams('id=pair&ltf=15m&htf=4h&extra=x'))).status, 400);
 });
 
+test('drawing API maps BadRequest market errors to 400 responses', async () => {
+  const handler = createDrawingRequestHandler({
+    resolveMarket: async () => {
+      const error = new Error('Unknown pair');
+      error.name = 'BadRequest';
+      throw error;
+    },
+    snapshot: async () => endpointSnapshot,
+    isAvailable: () => true,
+  });
+  const result = await handler(endpointQuery());
+  assert.equal(result.status, 400);
+  assert.equal(result.body.error, 'Unknown pair');
+  assert.deepEqual(result.body.drawings, []);
+});
+
+test('commentary cache key changes with TP1 and filter state', () => {
+  const base = {
+    id: 'binance:BTCUSDT', ltf: '15m', htf: '4h', strategyId: 'standard',
+    analysis: {
+      candleTime: 1000,
+      status: 'BUY',
+      plan: { id: '1:1000', tp1At: null, filledAt: 1000 },
+      htf: { trend: 1, majorTrend: 1 },
+      ltf: { trend: 1, majorTrend: 1 },
+      filters: {
+        session: { ok: true, names: ['London'] },
+        news: { blocking: false, available: true },
+      },
+    },
+  };
+  const initial = commentaryCacheKey(base);
+  const tp1Reached = structuredClone(base);
+  tp1Reached.analysis.plan.tp1At = 1060;
+  assert.notEqual(commentaryCacheKey(tp1Reached), initial);
+
+  const newsChanged = structuredClone(base);
+  newsChanged.analysis.filters.news.blocking = true;
+  assert.notEqual(commentaryCacheKey(newsChanged), initial);
+});
+
 test('drawing key is not used as the written-analysis provider key', () => {
   const names = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GEMINI_ANALYSIS_API_KEY', 'GEMINI_DRAWING_API_KEY'];
   const original = Object.fromEntries(names.map((name) => [name, process.env[name]]));
@@ -420,6 +461,30 @@ test('drawing key is not used as the written-analysis provider key', () => {
       else process.env[name] = original[name];
     }
   }
+});
+
+test('commentary is withheld if it contains numeric or price claims', () => {
+  const safe = 'VERDICT\nWAIT for confirmation on 15m while 4h structure remains mixed.';
+  assert.equal(validateCommentary(safe, ['BTC 100', '15m', '4h']), safe);
+  assert.throws(
+    () => validateCommentary('TRADE PLAN\nEntry 123.45, stop 120.00.', ['BTC 100']),
+    /numeric or price details/,
+  );
+});
+
+test('commentary cannot invent or contradict the engine direction', () => {
+  assert.throws(
+    () => validateCommentary('VERDICT\nBUY now.', [], null),
+    /contradicted the deterministic signal/,
+  );
+  assert.throws(
+    () => validateCommentary('VERDICT\nSELL now.', [], 'BUY'),
+    /contradicted the deterministic signal/,
+  );
+  assert.equal(
+    validateCommentary('VERDICT\nWAIT for more confirmation.', [], 'BUY'),
+    'VERDICT\nWAIT for more confirmation.',
+  );
 });
 
 test('application JavaScript files pass Node syntax checks', () => {
