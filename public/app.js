@@ -238,11 +238,12 @@ class Overlay {
       // The legs: a line from each turning high or low to the next.
       g.strokeStyle = 'rgba(170,180,255,0.45)';
       g.beginPath();
-      for (const [i, p] of (this.data.legs || []).entries()) g[i ? 'lineTo' : 'moveTo'](x(p.time), y(p.price));
+      const legs = (this.data.legs || []).slice(-12);
+      for (const [i, p] of legs.entries()) g[i ? 'lineTo' : 'moveTo'](x(p.time), y(p.price));
       g.stroke();
       g.fillStyle = '#f6ecd4';
       g.font = 'bold 10px system-ui';
-      for (const p of this.data.legs || []) {
+      for (const p of legs) {
         const py = y(p.price);
         if (py != null) g.fillText(p.label, x(p.time) - 7, py + (p.label.endsWith('H') ? -6 : 13));
       }
