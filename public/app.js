@@ -453,14 +453,34 @@ const until = (t) => {
 };
 function renderFilters({ session, news }) {
   const rows = [
-    !session.filtered ? [true, 'Session: not filtered for this pair or time frame']
-      : [session.ok, session.ok ? `Session: ${session.open.join(' + ')} open` : `Session: closed, waiting for ${session.names.join(' / ')}`],
-    !news.filtered ? [true, 'News: does not affect this pair']
-      : !news.available ? [false, 'News: calendar unavailable, not filtering']
-        : news.blocking ? [false, `News: ${news.blocking.currency} ${news.blocking.title}, new setups paused`]
-          : [true, news.next ? `News: ${news.next.currency} ${news.next.title} in ${until(news.next.time)}` : 'News: no more high-impact events this week'],
+    {
+      key: 'session',
+      label: 'Trading sessions',
+      ok: !session.filtered || session.ok,
+      value: !session.filtered ? 'Not filtered for this market'
+        : session.ok ? `${session.open.join(' + ')} open` : 'Outside active sessions',
+      detail: session.filtered ? `Eligible: ${session.names.join(' · ')}` : 'Timeframe and market do not use session gates',
+    },
+    {
+      key: 'news',
+      label: 'High-impact news',
+      ok: !news.filtered || (news.available && !news.blocking),
+      value: !news.filtered ? 'Not applicable to this market'
+        : !news.available ? 'Calendar unavailable'
+          : news.blocking ? 'New setups paused'
+            : news.next ? `Next in ${until(news.next.time)}` : 'No upcoming events',
+      detail: !news.filtered ? 'No tracked currencies'
+        : !news.available ? 'News filter inactive until calendar recovers'
+          : news.blocking ? `${news.blocking.currency} · ${news.blocking.title}`
+            : news.next ? `${news.next.currency} · ${news.next.title}` : 'No high-impact events this week',
+    },
   ];
-  $('filters').replaceChildren(...rows.map(([ok, text]) => el('div', { className: ok ? 'ok' : 'blocked', textContent: text })));
+  $('filters').replaceChildren(...rows.map((row) => el('div', { className: `condition ${row.key} ${row.ok ? 'ok' : 'blocked'}` },
+    el('span', { className: 'condition-dot', 'aria-hidden': 'true' }),
+    el('div', {},
+      el('span', { className: 'condition-label', textContent: row.label }),
+      el('strong', { className: 'condition-value', textContent: row.value }),
+      el('small', { className: 'condition-detail', textContent: row.detail })))));
 }
 
 function renderRecord(a) {
@@ -483,7 +503,11 @@ function track(a) {
       const text = `${a.status} ${market().name} ${state.ltf} @ ${fmt(a.plan.entry)} · SL ${fmt(a.plan.sl)} · TP ${fmt(a.plan.tp1)}`;
       const log = $('log');
       log.querySelector('.muted')?.remove();
-      log.prepend(el('li', { className: a.status === 'BUY' ? 'up' : 'down', textContent: `${new Date().toLocaleTimeString()}  ${text}` }));
+      const time = new Date();
+      log.prepend(el('li', { className: a.status === 'BUY' ? 'up' : 'down' },
+        el('time', { dateTime: time.toISOString(), textContent: time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }),
+        el('span', { textContent: text })));
+      while (log.children.length > 30) log.lastElementChild.remove();
       notify(text);
       if ($('aiAuto').checked) analyse();
     }
@@ -524,7 +548,7 @@ function connect() {
   $('htfMajor').textContent = ''; $('ltfMajor').textContent = '';
   $('status').textContent = 'Loading…'; $('note').textContent = ''; $('record').replaceChildren(); $('filters').replaceChildren(); $('plan').replaceChildren(); $('factors').replaceChildren();
   $('meter').style.width = '0'; $('score').textContent = '0 / 100'; $('signalCard').dataset.kind = 'wait';
-  $('aiText').textContent = state.ai ? "Press Analyse for commentary on the engine's structure and conditions."
+  $('aiText').textContent = state.ai ? 'Generate commentary on engine structure and market conditions.'
     : 'AI is not connected yet. Add GEMINI_ANALYSIS_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
   $('aiText').className = state.ai ? 'aitext muted' : 'aitext warn';
   $('aiBtn').disabled = false;
@@ -620,10 +644,22 @@ function renderList() {
     (state.category === 'all' || m.category === state.category) &&
     (state.source === 'all' || m.source === state.source) &&
     (!q || `${m.name}${m.symbol}`.toLowerCase().replace(/[^a-z0-9]/g, '').includes(q)));
-  $('list').replaceChildren(...found.slice(0, 150).map((m) => el('li', {
+  const visible = found.slice(0, 150);
+  $('list').replaceChildren(...(visible.length ? visible.map((m) => el('li', {
     className: m.id === state.id ? 'active' : '',
+    role: 'button',
+    tabIndex: 0,
+    'aria-current': m.id === state.id ? 'true' : 'false',
     onclick: () => select(m.id),
-  }, el('span', { textContent: m.name }), el('em', { textContent: m.source === 'binance' ? 'Binance' : 'Deriv', className: m.source }))));
+    onkeydown: (event) => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(m.id); }
+    },
+  },
+  el('span', { className: 'market-main' },
+    el('strong', { textContent: m.name }),
+    el('small', { textContent: m.symbol })),
+  el('em', { textContent: m.source === 'binance' ? 'BN' : 'DV', className: `source-mark ${m.source}` })))
+    : [el('li', { className: 'empty-state', textContent: q ? 'No matching markets. Try another symbol.' : 'No markets in this category.' })]));
   $('listInfo').textContent = found.length > 150 ? `Showing 150 of ${found.length}. Search to narrow.` : `${found.length} pairs`;
 }
 function select(id) {
@@ -647,10 +683,21 @@ async function scan() {
     $('scanner').replaceChildren(...rows.map((r) => {
       const kind = r.status === 'BUY' ? 'buy' : r.status === 'SELL' ? 'sell' : '';
       const label = r.error ? 'no data' : r.status === 'WAIT' && r.side ? `wait ${r.side.toLowerCase()}` : r.status.toLowerCase();
-      return el('li', { onclick: () => select(r.id) },
-        el('span', { textContent: state.markets.find((m) => m.id === r.id).name }),
-        el('b', { className: `badge ${kind}`, textContent: label }),
-        el('span', { className: 'muted', textContent: r.error ? '' : r.score }));
+      const instrument = state.markets.find((m) => m.id === r.id);
+      return el('li', {
+        className: 'watch-row',
+        role: 'button',
+        tabIndex: 0,
+        onclick: () => select(r.id),
+        onkeydown: (event) => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(r.id); }
+        },
+      },
+      el('span', { className: 'watch-market' },
+        el('strong', { textContent: instrument?.name ?? r.id }),
+        el('small', { textContent: instrument?.symbol ?? '' })),
+      el('b', { className: `badge ${kind}`, textContent: label }),
+      el('span', { className: 'watch-score', textContent: r.error ? '—' : r.score }));
     }));
   } catch { /* next run retries */ }
   if (run === scanRun) scanning = '';
@@ -706,14 +753,6 @@ $('watch').onclick = () => {
   state.watch = state.watch.includes(state.id) ? state.watch.filter((i) => i !== state.id) : [...state.watch, state.id].slice(-50);
   save('watch', state.watch); renderWatchButton(); scan();
 };
-
-// The artwork greets you on opening; tap to skip.
-const splash = $('splash');
-if (splash) {
-  const close = () => { splash.classList.add('gone'); setTimeout(() => splash.remove(), 500); };
-  splash.onclick = close;
-  setTimeout(close, 2500);
-}
 
 async function start() {
   try {
