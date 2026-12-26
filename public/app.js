@@ -32,7 +32,9 @@ const state = {
   manualTool: null, pendingManualPoint: null, lastManualFrame: 'ltf', manualLastPrices: { ltf: null, htf: null },
   magnetMode: load('magnetMode', 'off'), drawAlert: false,
   audioContext: null,
+  aiCommentaryKey: '',
 };
+const aiCommentaryKey = () => `${state.id}|${state.ltf}|${state.htf}|${state.strategy}`;
 if (!['off', 'weak', 'strong'].includes(state.magnetMode)) state.magnetMode = 'off';
 window.smcSignalState = () => state.markets.length
   ? [[...new Set([state.id, ...state.watch])].slice(0, 51).join(), state.ltf, state.htf, state.strategy]
@@ -821,9 +823,12 @@ function connect() {
   $('replayWins').textContent = '—'; $('replayLosses').textContent = '—'; $('replayExpired').textContent = '—'; $('replayRate').textContent = '—';
   $('replaySample').textContent = ''; $('replayLast').textContent = '';
   $('meter').style.width = '0'; $('score').textContent = '0 / 100'; $('signalCard').dataset.kind = 'wait';
-  $('aiText').textContent = state.ai ? 'Generate commentary on engine structure and market conditions.'
-    : 'AI is not connected yet. Add GEMINI_ANALYSIS_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
-  $('aiText').className = state.ai ? 'aitext muted' : 'aitext warn';
+  if (state.aiCommentaryKey !== aiCommentaryKey()) {
+    state.aiCommentaryKey = '';
+    $('aiText').textContent = state.ai ? 'Generate commentary on engine structure and market conditions.'
+      : 'AI is not connected yet. Add GEMINI_ANALYSIS_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY to the service variables. Chart signals work without it.';
+    $('aiText').className = state.ai ? 'aitext muted' : 'aitext warn';
+  }
   $('aiBtn').disabled = false;
   for (const c of Object.values(charts)) {
     c.series.setData([]); c.overlay.set(null); c.overlay.setPlan(null); c.overlay.setAIDrawings([]);
@@ -897,6 +902,7 @@ async function analyse() {
     box.replaceChildren(...d.text.replace(/[*#]/g, '').split('\n').filter((l) => l.trim()).map((l) =>
       el(/^[A-Z][A-Z ]{3,}:?$/.test(l.trim()) ? 'h4' : 'p', { textContent: l.trim() })),
       el('small', { className: 'muted', textContent: `${d.provider} commentary · source ${new Date(d.candleTime * 1000).toLocaleString()}` }));
+    state.aiCommentaryKey = aiCommentaryKey();
   } catch (e) {
     if (state.es !== es) return;
     box.className = 'aitext warn'; box.textContent = e.message;
