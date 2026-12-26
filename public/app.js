@@ -9,6 +9,7 @@ import {
   isManualDrawingValid,
   MAX_MANUAL_DRAWINGS,
   readManualDrawings,
+  snapManualPrice,
   writeManualDrawings,
 } from './manual-drawings.js';
 
@@ -396,23 +397,32 @@ function handleManualChartClick(frame, param) {
   if (!state.manualTool || !param.point || param.point.x < 0 || param.point.y < 0) return;
   state.lastManualFrame = frame;
   const time = chartTimeSeconds(param.time);
-  const price = charts[frame].series.coordinateToPrice(param.point.y);
+  let price = charts[frame].series.coordinateToPrice(param.point.y);
   if (!Number.isFinite(time) || !Number.isFinite(price) || price <= 0) return;
+  const candles = charts[frame].series.data();
+  const candle = candles.find((item) => chartTimeSeconds(item.time) === time);
+  const snapped = snapManualPrice(
+    price, param.point.y, candle,
+    (candidate) => charts[frame].series.priceToCoordinate(candidate),
+    $('magnetMode').value,
+  );
+  price = snapped.price;
+  const snapLabel = snapped.point ? ` · magnet ${snapped.point}` : '';
 
   if (state.manualTool === 'level') {
     const saved = persistManualDrawing({
       id: newDrawingId(), frame, type: 'level', time, price, alert: $('drawAlert').checked,
     });
     if (saved) showDrawingHint($('drawAlert').checked
-        ? `Alert level saved at ${fmt(price)}. It triggers when live price crosses it.`
-      : `Horizontal level saved at ${fmt(price)}.`);
+        ? `Alert level saved at ${fmt(price)}${snapLabel}. It triggers when live price crosses it.`
+      : `Horizontal level saved at ${fmt(price)}${snapLabel}.`);
     return;
   }
 
   const first = state.pendingManualPoint;
   if (!first || first.frame !== frame) {
     state.pendingManualPoint = { frame, time, price };
-    showDrawingHint(`First point set on ${frame.toUpperCase()}. Click a second point on the same chart.`);
+    showDrawingHint(`First point set on ${frame.toUpperCase()}${snapLabel}. Click a second point on the same chart.`);
     return;
   }
   const drawing = {
@@ -420,7 +430,7 @@ function handleManualChartClick(frame, param) {
     time1: first.time, price1: first.price, time2: time, price2: price,
   };
   if (persistManualDrawing(drawing)) {
-    showDrawingHint(`${state.manualTool === 'zone' ? 'Zone' : 'Trendline'} saved on ${frame.toUpperCase()}.`);
+    showDrawingHint(`${state.manualTool === 'zone' ? 'Zone' : 'Trendline'} saved on ${frame.toUpperCase()}${snapLabel}.`);
     state.pendingManualPoint = null;
   }
 }

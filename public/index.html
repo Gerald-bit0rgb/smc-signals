@@ -69,6 +69,9 @@
         <button id="drawTrend" class="tool-button" aria-pressed="false">Trendline</button>
         <button id="drawZone" class="tool-button" aria-pressed="false">Zone</button>
         <label class="draw-alert"><input id="drawAlert" type="checkbox"> Alert on price cross</label>
+        <label class="magnet-control" title="Weak snaps within 12 pixels; Strong snaps to the nearest candle price."><span>Magnet</span><select id="magnetMode" aria-label="Manual drawing magnet strength">
+          <option value="off">Off</option><option value="weak">Weak</option><option value="strong">Strong</option>
+        </select></label>
         <span class="toolbar-spacer"></span>
         <button id="undoDrawing" class="tool-button" title="Remove the latest drawing from this chart">Undo</button>
         <button id="clearDrawings" class="tool-button clear" title="Remove drawings from this market and timeframe">Clear</button>

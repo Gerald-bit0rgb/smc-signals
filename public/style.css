@@ -213,6 +213,8 @@ kbd { min-width: 17px; padding: 1px 4px; border: 1px solid var(--line); border-r
 .tool-button.clear { color: #d5989b; }
 .draw-alert { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; color: var(--muted); font-size: 9px; white-space: nowrap; }
 .draw-alert input { accent-color: var(--gold); }
+.magnet-control { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 9px; white-space: nowrap; }
+.magnet-control select { padding: 4px 6px; font-size: 9px; }
 .toolbar-spacer { flex: 1; }
 .drawing-hint { flex-basis: 100%; min-height: 12px; padding: 1px 4px; color: var(--muted); font-size: 8px; }
 .chartbox {

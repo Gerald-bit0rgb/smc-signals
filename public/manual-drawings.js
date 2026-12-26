@@ -54,3 +54,19 @@ export function crossedLevel(previous, current, level) {
   if (![previous, current, level].every(Number.isFinite) || previous === current) return false;
   return (previous < level && current >= level) || (previous > level && current <= level);
 }
+
+export function snapManualPrice(price, pointY, candle, priceToY, magnet, threshold = 12) {
+  if (magnet === 'off' || !Number.isFinite(price) || !Number.isFinite(pointY)
+    || !candle || typeof priceToY !== 'function') return { price, point: null };
+  const candidates = ['open', 'high', 'low', 'close']
+    .map((point) => ({ point, price: candle[point] }))
+    .filter((candidate) => Number.isFinite(candidate.price) && candidate.price > 0)
+    .map((candidate) => ({ ...candidate, distance: Math.abs(priceToY(candidate.price) - pointY) }))
+    .filter((candidate) => Number.isFinite(candidate.distance))
+    .sort((a, b) => a.distance - b.distance);
+  const nearest = candidates[0];
+  if (!nearest || (magnet !== 'strong' && (magnet !== 'weak' || nearest.distance > threshold))) {
+    return { price, point: null };
+  }
+  return { price: nearest.price, point: nearest.point };
+}

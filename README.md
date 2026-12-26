@@ -17,6 +17,7 @@ Open `http://localhost:8080`.
 ## Chart tools and alerts
 
 - Select **Level**, **Trendline**, or **Zone**, then click one or two points on either chart. Drawings are saved locally by market and timeframe; **Undo** and **Clear** manage them.
+- Set **Magnet** to **Weak** to snap within 12 screen pixels of a candle's open, high, low, or close, or **Strong** to always snap to the nearest of those prices. **Off** preserves the exact clicked price.
 - Enable **Alert on price cross** before placing a horizontal level to get a sound/browser alert on the website. In the Android app, manual-level alerts can also show a native notification while the chart is open.
 - The Android app's background service continues checking engine signals for the synced market watchlist. It does not monitor manually drawn levels while the app is backgrounded.
 - Browser notifications require permission. On Android, allow notifications for LK_FX in system settings.
