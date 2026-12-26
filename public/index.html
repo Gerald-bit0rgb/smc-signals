@@ -103,7 +103,19 @@
         <div class="score-heading"><span>Confluence</span><strong id="score">0 / 100</strong></div>
         <div class="meter"><i id="meter"></i></div>
         <dl id="plan"></dl>
-        <div id="record" class="muted record"></div>
+      </div>
+
+      <div class="card replay-card">
+        <div class="card-heading"><div><span class="eyebrow">HISTORICAL REPLAY</span><h2>Signal outcomes</h2></div><span class="section-icon">↗</span></div>
+        <div id="replayStats" class="replay-stats">
+          <div><span>Target hits</span><strong id="replayWins">—</strong></div>
+          <div><span>Stop-outs</span><strong id="replayLosses">—</strong></div>
+          <div><span>Expired</span><strong id="replayExpired">—</strong></div>
+          <div><span>Target rate*</span><strong id="replayRate">—</strong></div>
+        </div>
+        <p id="replaySample" class="muted replay-note"></p>
+        <p id="replayLast" class="muted replay-note"></p>
+        <p class="muted replay-note">*Among target/stop outcomes only. Excludes expired, cancelled-before-target, and open setups. Historical replay is not live-account performance.</p>
       </div>
 
       <div class="card alignment-card">
